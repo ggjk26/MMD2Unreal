@@ -1,3 +1,5 @@
+今天正式完整开源，由于整体算法架构比较复杂，需要非常高智力的AI或者碳基小人类进行修改，如果可能请用至少GPT-6.3-ASTRA 、 claude-fable5.2、能够完整理解MMD数据结构的碳基小人
+
 # MMD2Unreal
 
 [简体中文](README.md) · [English](README_EN.md) · [日本語](README_JA.md)

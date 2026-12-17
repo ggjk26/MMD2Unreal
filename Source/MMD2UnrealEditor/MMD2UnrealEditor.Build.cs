@@ -65,8 +65,8 @@ public class MMD2UnrealEditor : ModuleRules
             "RigVMDeveloper"
         });
 
-        // KawaiiPhysics is an external required project plugin. The editor
-        // graph and importer always build against its real v1.21 API.
+        // Native graph nodes are required. MMDKawaiiNodeView resolves property
+        // offsets from the loaded plugin because 1.21 and 1.22 differ.
         PrivateDependencyModuleNames.Add("KawaiiPhysics");
         PrivateDependencyModuleNames.Add("KawaiiPhysicsEd");
     }

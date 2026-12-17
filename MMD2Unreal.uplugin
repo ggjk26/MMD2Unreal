@@ -1,7 +1,7 @@
 {
   "FileVersion": 3,
-  "Version": 20699,
-  "VersionName": "2.3.399",
+  "Version": 20756,
+  "VersionName": "2.3.456",
   "FriendlyName": "MMD2Unreal",
   "Description": "次世代MMD的新入口",
   "Icon": "Resources/Icon128.png",
@@ -9,8 +9,7 @@
   "CreatedBy": "MMD2Unreal contributors",
   "CanContainContent": true,
   "IsBetaVersion": false,
-  "Installed": true,
-  "EngineVersion": "5.8.0",
+  "Installed": false,
   "SupportedTargetPlatforms": [
     "Win64"
   ],
