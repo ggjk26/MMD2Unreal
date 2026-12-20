@@ -1,35 +1,69 @@
-# Unreal Engine 5.9 port (work in progress)
+# Unreal Engine 5.9 Win64 — build and install (preview)
 
-This branch targets **Unreal Engine 5.9 on Win64**. It preserves the original PMX/VMD importers, camera and character VMD exporters, IK Rig / Control Rig integrations, SDEF correction, and KawaiiPhysics dependency.
+本分支目标：UE 5.9 Win64 **普通蓝图项目可直接安装的已编译插件**。保留原版的 PMX/VMD、SDEF、表情、Control Rig 和 KawaiiPhysics 工作流。此处是预览移植分支；只有 Actions 中的编译及加载检查成功后，才存在已验证的二进制产物。
 
-## Status and caveats
+## 使用者：安装到普通工程（无需 C++ 项目）
 
-- The plugin descriptor now targets UE 5.9. This is **not** proof that the C++ modules build or that the binary assets open in UE 5.9.
-- The tracked `Binaries/Win64/UnrealEditor-*.dll` and `UnrealEditor.modules` were produced for an older engine and **must not** be installed or distributed as UE 5.9 binaries. Build from source instead.
-- The `Content/Manny` and `Content/Materials` assets require an actual UE 5.9 editor load check and may require an in-editor resave.
-- The third-party **KawaiiPhysics** and its editor module `KawaiiPhysicsEd` must be available and compatible with UE 5.9. Optional VRM4U is not needed for the core PMX/VMD importer.
-- UE 5.9 changes animation and skeletal-mesh workflows. Focus compile/error triage on `MMDPmxAssetImporter`, `MMDPmxIKRigFixup`, `MMDMannequinRetargetSetup`, `MMDControlRigBuilder`, `MMDPmxPostProcessBuilder`, SDEF and VMD exporters. Preserve the algorithms; do not disable a feature to silence a build error.
+1. 在 GitHub Actions 的成功构建中下载 `MMD2Unreal-UE5.9-Win64-<commit>`。
+2. 将压缩包里的 `MMD2Unreal` 文件夹复制到项目的 `Plugins/MMD2Unreal`（与 .uproject 同级的 Plugins 下）。
+3. 安装 [KawaiiPhysics 1.22.1 的官方 UE5.9 Win64 二进制包](https://github.com/pafuhana1213/KawaiiPhysics/releases/tag/20261213-v1.22.1) 到项目的 `Plugins/KawaiiPhysics`，或者安装到相同引擎。它是必需的物理依赖；VRM4U 仍是可选插件。
+4. 使用产物对应的 UE5.9 引擎版本及 BuildId 打开工程，并在 Plugins 面板中启用 MMD2Unreal 和 KawaiiPhysics；重启编辑器。
 
-## Build using an installed UE 5.9 and Visual Studio C++ toolchain
-
-From PowerShell, with an installed engine at `C:\Program Files\Epic Games\UE_5.9`:
-
-```powershell
-$UE = 'C:\Program Files\Epic Games\UE_5.9'
-$Plugin = (Resolve-Path './MMD2Unreal.uplugin').Path
-$Output = Join-Path (Get-Location) 'Dist/UE5.9/MMD2Unreal'
-& "$UE\Engine\Build\BatchFiles\RunUAT.bat" BuildPlugin -Plugin="$Plugin" -Package="$Output" -TargetPlatforms=Win64 -Rocket
-if ($LASTEXITCODE -ne 0) { throw "UE 5.9 BuildPlugin failed ($LASTEXITCODE)" }
+```text
+MyProject/
+  MyProject.uproject
+  Plugins/
+    MMD2Unreal/
+      MMD2Unreal.uplugin
+      Binaries/Win64/
+      Content/
+      Config/
+      Source/                # UAT 自带的规则/源文件，不是工程 C++ 模块
+      Intermediate/          # 如 UAT 生成预编译文件，则保留
+      LICENSE
+      BuildInfo.json
+    KawaiiPhysics/
+      KawaiiPhysics.uplugin
+      Binaries/Win64/
+      ...
 ```
 
-Use a clean UE 5.9 project with the plugin source under `Plugins/MMD2Unreal` if you need plugin-to-plugin dependencies unavailable to the standalone `BuildPlugin` host. Copy or install a UE 5.9-compatible KawaiiPhysics into the project or engine plugins first; enable the plugin and rebuild both C++ modules. Do not copy the tracked UE 5.8 DLLs into the new installation.
+产物中不包含构建时临时使用的 .uproject、C++ 项目或 UE 引擎文件。不要从旧版本复制 DLL，不要手改 .modules 的 BuildId。若使用自编译引擎或不同补丁版，必须使用对应引擎重新构建。蓝图项目编辑器的加载验证不等同于打包游戏验证。
 
-## Smoke test after successful compilation
+## 维护者：配置 GitHub Actions（首次一次性准备）
 
-1. Import a PMX 2.0 model with Japanese names, textures, vertex and group morphs, and SDEF; verify skeletal mesh, skeleton, material instances, and morph targets.
-2. Confirm `ABP_Post_*`, IK Rig, bidirectional `RTG_*`, `CR_*`, `CRMMD_*` compile, can be saved/reopened, and reproduce MMD bones and expressions.
-3. Test CCD IK, Grant, arm anti-clipping and KawaiiPhysics for hair/skirt chains; verify there is no crash on loading or reimport.
-4. Import and export both VMD animation and VMD camera. Verify the 30/60 FPS and Bezier interpolation paths.
-5. Reimport the PMX with selective overwrite flags and confirm unselected assets survive unchanged.
+普通 GitHub 托管的 Windows runner 不自带 UE5.9。请准备一台独立的 Windows x64 构建机，已安装合法 UE5.9、Visual Studio 2022 C++ 工具链、Windows SDK，以及 Python 3.12（或可用 actions/setup-python 安装）。不要使用存有个人资料或其他敏感项目的日常机器作为公开仓库的长期自托管 runner。
 
-**Completion criteria:** two C++ modules build in UE 5.9, the editor starts with the plugin enabled, imported assets survive an editor restart, and the listed regression tests pass. Until those checks run, classify this branch as a port-in-progress rather than a working UE 5.9 release.
+- 在 GitHub 仓库 Settings → Actions → Runners 注册自托管 Windows x64 runner，并设置专用 label（例如 `ue59`）。
+- Settings → Secrets and variables → Actions → Variables 中设置 `UE59_RUNNER=ue59`。
+- 设置 `UE59_ROOT` 为该机器 UE5.9 根目录；不设置时默认 `C:\Program Files\Epic Games\UE_5.9`。
+- 构建只在可信的移植分支/main 的 push 或手动运行上启动；公开 PR 只进行静态测试。工作流合并到默认分支后可通过 Actions 手动运行。
+- Runner 需要访问 GitHub 官方 KawaiiPhysics release，以及 UE 安装目录的写权限（仅当需要临时安装依赖时）。如果 KawaiiPhysics 已在 Engine/Plugins 下存在，脚本不会替换它，而是检查 1.22.1、实际 BuildId、模块和编译头文件。若未安装则自动下载经过 SHA-256 校验的官方 5.9 二进制包，临时安装并在结束后删除。不同 BuildId 时失败，不伪造兼容性；请先为当前引擎编译 KawaiiPhysics 后再重试。
+
+本地也可以在 PowerShell 直接执行：
+
+```powershell
+python Scripts/build_ue59_plugin.py --engine-root 'C:\Program Files\Epic Games\UE_5.9'
+# 仅当构建机允许临时安装官方依赖时，添加 --bootstrap-kawaii
+```
+
+成功后输出 `Dist/UE5.9/package/MMD2Unreal/`。再次运行前移除上一轮的 package 文件夹。编译与加载日志保留于 `Dist/UE5.9/logs/`。Actions 将独立上传插件和日志；如果编译或加载检查失败，不会上传伪装成成功的插件包。
+
+## Technical validation
+
+- The Windows builder checks the actual engine version, editor BuildId, required KawaiiPhysics modules and headers; stages sources and assets without old binaries; calls UAT BuildPlugin; checks both new MMD editor DLLs against the real engine module manifest.
+- The installed plugin descriptor is stamped with the engine's **actual** patch version after compilation. The package retains UAT build rules/precompiled metadata rather than removing these indiscriminately.
+- A disposable content-only project (no C++ Source, no project Modules) loads the compiled plugin via `UnrealEditor-Cmd.exe -run=MMDPluginSmoke`. The commandlet checks module loading, the KawaiiPhysics reflected node layout, PMX/VMD factory and camera classes, and bundled Manny rig/material assets. It must emit an explicit success marker before publication.
+- These checks do not establish animation quality, PMX/VMD import/export fidelity, graphical editor behavior or cooked-game support. The included .uassets are not silently resaved or modified in the build.
+- This branch has not yet been compiled against actual UE5.9 at the time of writing; no compatibility or artifact claim until the build job passes.
+
+## Regression checks after compilation
+
+1. Open a normal Blueprint project and enable MMD2Unreal without generating project C++.
+2. Import PMX 2.0/2.1 with Japanese names, textures, SDEF, vertex and group morphs. Save and reopen; check Morph Target persistence.
+3. Check `ABP_Post_*`, `IKR_*`, both `RTG_*` directions, `CR_*`, `CRMMD_*`, and Grant/CCD IK/arm correction.
+4. Test KawaiiPhysics hair/skirt and collision behavior, including a paused preview and reimport.
+5. Import and export VMD animation and camera at 30/60 FPS, including Bezier interpolation and hard camera cuts.
+6. Reimport using selective overwrite flags and verify unselected assets remain unchanged.
+
+Original license and third-party rights, including bundled UE assets, remain unchanged.

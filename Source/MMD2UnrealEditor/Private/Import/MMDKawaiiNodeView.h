@@ -5,6 +5,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/UnrealType.h"
+#include <type_traits>
 
 namespace MMD
 {
@@ -38,6 +39,7 @@ struct FKawaiiNodeView
 
     bool Bind(UAnimGraphNode_KawaiiPhysics& GraphNode)
     {
+        *this = FKawaiiNodeView{};
         const FStructProperty* Property = FindFProperty<FStructProperty>(GraphNode.GetClass(), TEXT("Node"));
         if (!Property || Property->Struct != FAnimNode_KawaiiPhysics::StaticStruct())
         {
@@ -49,6 +51,12 @@ struct FKawaiiNodeView
 
     bool Bind(void* InNode)
     {
+        *this = FKawaiiNodeView{};
+        if (!InNode)
+        {
+            InvalidField = TEXT("Node");
+            return false;
+        }
         Node = InNode;
         UScriptStruct* Type = FAnimNode_KawaiiPhysics::StaticStruct();
         const FStructProperty* Settings = FindFProperty<FStructProperty>(Type, TEXT("PhysicsSettings"));
@@ -58,7 +66,7 @@ struct FKawaiiNodeView
             return false;
         }
         void* Values = Settings->ContainerPtrToValuePtr<void>(Node);
-        return BindField(Type, Node, TEXT("RootBone"), RootBone, TEXT("BoneReference")) &&
+        bBound = BindField(Type, Node, TEXT("RootBone"), RootBone, TEXT("BoneReference")) &&
             BindField(Type, Node, TEXT("ExcludeBones"), ExcludeBones, TEXT("BoneReference")) &&
             BindField(Type, Node, TEXT("AdditionalRootBones"), AdditionalRootBones, TEXT("KawaiiPhysicsRootBoneSetting")) &&
             BindField(Type, Node, TEXT("BoneConstraints"), BoneConstraints, TEXT("ModifyBoneConstraint")) &&
@@ -79,10 +87,15 @@ struct FKawaiiNodeView
             BindField(Settings->Struct, Values, TEXT("WorldDampingRotation"), WorldDampingRotation) &&
             BindField(Settings->Struct, Values, TEXT("Stiffness"), Stiffness) &&
             BindField(Settings->Struct, Values, TEXT("LimitAngle"), LimitAngle);
+        return bBound;
     }
 
     void ResetInlineLimits() const
     {
+        if (!bBound || !Node)
+        {
+            return;
+        }
         // Use the plugin's own element destructor and stride. Tapered capsules
         // are present only in 1.22 and later.
         for (const TCHAR* Name : { TEXT("SphericalLimits"), TEXT("CapsuleLimits"),
@@ -98,12 +111,13 @@ struct FKawaiiNodeView
 
 private:
     void* Node = nullptr;
+    bool bBound = false;
 
     template<typename T>
     bool BindField(const UStruct* Owner, void* Container, FName Name, T*& Out, FName StructName = NAME_None)
     {
         const FProperty* Field = FindFProperty<FProperty>(Owner, Name);
-        if (!Field || Field->GetSize() != sizeof(T) || !Matches(Field, Out, StructName))
+        if (!Field || Field->ArrayDim != 1 || Field->GetSize() != sizeof(T) || !Matches(Field, Out, StructName))
         {
             InvalidField = Name;
             return false;

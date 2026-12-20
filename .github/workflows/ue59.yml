@@ -1,62 +1,73 @@
-name: UE 5.9 source compatibility
+name: UE 5.9 Win64 project plugin
 
 on:
   push:
     branches:
       - feature/ue5.9-port
+      - main
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   static-checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate plugin metadata and sources
-        shell: python
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify descriptor, source staging and packaging checks
+        run: python -m unittest discover -s Scripts/tests -v
+      - name: Report build configuration
+        env:
+          UE59_RUNNER: ${{ vars.UE59_RUNNER }}
         run: |
-          import json
-          from pathlib import Path
-
-          root = Path.cwd()
-          plugin = json.loads((root / 'MMD2Unreal.uplugin').read_text(encoding='utf-8'))
-          assert plugin['EngineVersion'].startswith('5.9.'), plugin['EngineVersion']
-          assert {m['Name'] for m in plugin['Modules']} == {'MMD2UnrealCore', 'MMD2UnrealEditor'}
-          assert {m['Name']: m['Type'] for m in plugin['Modules']} == {
-              'MMD2UnrealCore': 'Runtime', 'MMD2UnrealEditor': 'Editor'}
-          assert any(p['Name'] == 'KawaiiPhysics' and p['Enabled'] for p in plugin['Plugins'])
-          for module in plugin['Modules']:
-              name = module['Name']
-              assert (root / 'Source' / name / f'{name}.Build.cs').is_file(), name
-          assert (root / 'Docs/UE5.9-Port.md').is_file()
-          print('UE 5.9 descriptor/source structure OK')
-          print('NOTE: static checks cannot validate UE 5.9 C++ compilation')
+          if [ -z "$UE59_RUNNER" ]; then
+            echo "::notice::No UE59_RUNNER repository variable. Static checks only; no compiled plugin will be uploaded."
+          fi
 
   buildplugin:
-    # A Windows runner with UE 5.9 installed and licensed is needed.
-    # Hosted runners do not include Unreal Engine or KawaiiPhysics.
-    if: ${{ vars.UE59_RUNNER != '' }}
-    runs-on: ${{ vars.UE59_RUNNER }}
+    needs: static-checks
+    # Do not execute untrusted pull-request code on a persistent Windows host.
+    # Register a dedicated UE 5.9 runner with a matching label in UE59_RUNNER.
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/feature/ue5.9-port' || github.ref == 'refs/heads/main') &&
+      vars.UE59_RUNNER != ''
+    runs-on: [self-hosted, Windows, X64, "${{ vars.UE59_RUNNER }}"]
+    timeout-minutes: 120
+    concurrency:
+      group: mmd2unreal-ue59-build
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - name: Validate UE5.9 SDK and KawaiiPhysics
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile and load-test the installed plugin
+        env:
+          UE59_ROOT: ${{ vars.UE59_ROOT }}
         shell: pwsh
-        run: |
-          $ue = $env:UE59_ROOT
-          if (-not $ue) { throw 'Set UE59_ROOT on the configured Windows runner' }
-          $uat = Join-Path $ue 'Engine/Build/BatchFiles/RunUAT.bat'
-          if (-not (Test-Path $uat)) { throw "Missing Unreal AutomationTool: $uat" }
-          $kp = @(
-            (Join-Path $ue 'Engine/Plugins/Marketplace/KawaiiPhysics/KawaiiPhysics.uplugin'),
-            (Join-Path $ue 'Engine/Plugins/KawaiiPhysics/KawaiiPhysics.uplugin'),
-            (Join-Path (Get-Location) 'Plugins/KawaiiPhysics/KawaiiPhysics.uplugin')
-          )
-          if (-not ($kp | Where-Object { Test-Path $_ })) {
-            throw 'KawaiiPhysics UE5.9 plugin missing; install compatible plugin before BuildPlugin'
-          }
-      - name: Compile using UE5.9
-        shell: pwsh
-        run: |
-          $uat = Join-Path $env:UE59_ROOT 'Engine/Build/BatchFiles/RunUAT.bat'
-          & $uat BuildPlugin -Plugin="$((Resolve-Path 'MMD2Unreal.uplugin').Path)" -Package="$((Join-Path (Get-Location) 'Dist/UE5.9/MMD2Unreal'))" -TargetPlatforms=Win64 -Rocket
-          if ($LASTEXITCODE -ne 0) { throw "BuildPlugin exited with $LASTEXITCODE" }
+        run: python Scripts/build_ue59_plugin.py --bootstrap-kawaii
+      - name: Upload precompiled Win64 project plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: MMD2Unreal-UE5.9-Win64-${{ github.sha }}
+          path: Dist/UE5.9/package/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload compile and Blueprint smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MMD2Unreal-UE5.9-logs-${{ github.sha }}
+          path: Dist/UE5.9/logs/
+          if-no-files-found: warn
+          retention-days: 14
