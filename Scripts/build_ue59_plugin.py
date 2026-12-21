@@ -226,7 +226,9 @@ def build(engine: Path, output: Path, bootstrap: bool):
         source = scratch / "MMD2Unreal"
         stage_source(source)
         built = scratch / "BuiltPlugin"
-        with kawaii_dependency(engine, scratch, build_id, bootstrap):
+        with kawaii_dependency(engine, scratch, build_id, bootstrap) as kawaii:
+            run_logged([sys.executable, "-X", "utf8", ROOT / "Scripts/audit_ue59.py",
+                        "--engine-root", engine, "--kawaii-root", kawaii], logs / "ue59-audit.log")
             run_logged([uat, "BuildPlugin", f"-Plugin={source / 'MMD2Unreal.uplugin'}",
                         f"-Package={built}", "-TargetPlatforms=Win64", "-Rocket", "-utf8output"], logs / "buildplugin.log")
             validate_mmd(built, build_id)

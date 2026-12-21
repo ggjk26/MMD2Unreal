@@ -24,7 +24,7 @@ enum class EMMDBonePhysicsOverride : uint8
 };
 
 USTRUCT(BlueprintType)
-struct FMMDModelBoneData
+struct MMD2UNREALEDITOR_API FMMDModelBoneData
 {
     GENERATED_BODY()
 
@@ -51,7 +51,7 @@ struct FMMDModelBoneData
 };
 
 USTRUCT(BlueprintType)
-struct FMMDModelBoneGroup
+struct MMD2UNREALEDITOR_API FMMDModelBoneGroup
 {
     GENERATED_BODY()
 
@@ -69,7 +69,7 @@ struct FMMDModelBoneGroup
 };
 
 USTRUCT(BlueprintType)
-struct FMMDUserBoneGroup
+struct MMD2UNREALEDITOR_API FMMDUserBoneGroup
 {
     GENERATED_BODY()
 
@@ -81,7 +81,7 @@ struct FMMDUserBoneGroup
 };
 
 USTRUCT(BlueprintType)
-struct FMMDModelMorphData
+struct MMD2UNREALEDITOR_API FMMDModelMorphData
 {
     GENERATED_BODY()
 

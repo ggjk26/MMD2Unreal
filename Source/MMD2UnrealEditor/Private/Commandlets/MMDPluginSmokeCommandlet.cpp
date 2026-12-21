@@ -9,9 +9,60 @@
 #include "Materials/MaterialFunction.h"
 #include "Modules/ModuleManager.h"
 #include "PluginDescriptor.h"
+#include "PMX/MMDMannyFingerAnchorOp.h"
+#include "PMX/MMDPmxArmRetargetOp.h"
+#include "PMX/MMDPmxAuthoringIkTargetsOp.h"
+#include "PMX/MMDPmxRetargetLocalFollowOp.h"
+#include "PMX/MMDPmxSourcePoseBakeOp.h"
+#include "PMX/MMDPmxVirtualHipsOp.h"
 #include "PMX/MMDPmxVirtualWaistOp.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Rig/IKRigDefinition.h"
+#include "UObject/Class.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/UObjectGlobals.h"
+
+namespace
+{
+// Use UE's own reflected properties and serializer. This checks current-format
+// round trips, not migration of a real asset saved with an earlier engine.
+template<typename TSettings>
+bool CheckMmdRetargetSettings()
+{
+    TSettings Defaults;
+    auto Unrestricted = [](const TSettings& Value)
+    {
+        return Value.MaxLOD == INDEX_NONE && Value.MinTier == INDEX_NONE && Value.MaxTier == INDEX_NONE;
+    };
+    if (!Unrestricted(Defaults)) return false;
+    TSettings Source;
+    Source.MaxLOD = 4;
+    Source.MinTier = 1;
+    Source.MaxTier = 2;
+    TSettings Applied;
+    Applied.CopySettingsAtRuntime(&Source);
+    if (Applied.MaxLOD != 4 || Applied.MinTier != 1 || Applied.MaxTier != 2) return false;
+    TArray<uint8> Bytes;
+    {
+        FMemoryWriter Writer(Bytes, true);
+        FObjectAndNameAsStringProxyArchive Save(Writer, false);
+        TSettings::StaticStruct()->SerializeItem(Save, &Applied, nullptr);
+        if (Save.IsError() || Writer.IsError() || Bytes.IsEmpty()) return false;
+    }
+    TSettings Loaded;
+    FMemoryReader Reader(Bytes, true);
+    FObjectAndNameAsStringProxyArchive Load(Reader, false);
+    TSettings::StaticStruct()->SerializeItem(Load, &Loaded, nullptr);
+    if (Load.IsError() || Reader.IsError() ||
+        Loaded.MaxLOD != 4 || Loaded.MinTier != 1 || Loaded.MaxTier != 2 ||
+        Loaded.IsAllowedAtTier(0) || !Loaded.IsAllowedAtTier(1) ||
+        !Loaded.IsAllowedAtTier(2) || Loaded.IsAllowedAtTier(3)) return false;
+    Loaded.CopySettingsAtRuntime(&Defaults);
+    return Unrestricted(Loaded);
+}
+}
 
 UMMDPluginSmokeCommandlet::UMMDPluginSmokeCommandlet()
 {
@@ -42,6 +93,20 @@ int32 UMMDPluginSmokeCommandlet::Main(const FString& /*Params*/)
     const TSharedPtr<IPlugin> Kawaii = IPluginManager::Get().FindPlugin(TEXT("KawaiiPhysics"));
     Require(Kawaii.IsValid() && Kawaii->GetDescriptor().VersionName == TEXT("1.22.1"),
         TEXT("Expected the tested KawaiiPhysics 1.22.1 dependency"));
+
+    // UE59-REDIRECT: the old serialized property name is test input only.
+    const FCoreRedirectObjectName OldLimit(FName(TEXT("LODThreshold")), FName(TEXT("IKRetargetOpSettingsBase")), FName(TEXT("/Script/IKRig")));
+    const FCoreRedirectObjectName NewLimit = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Property, OldLimit);
+    Require(NewLimit.ObjectName == FName(TEXT("MaxLOD")), TEXT("IKRig mesh LOD property redirect is unavailable"));
+
+    Require(CheckMmdRetargetSettings<FMMDMannyFingerAnchorSettings>(), TEXT("FMMDMannyFingerAnchorSettings default/copy/serialization mismatch"));
+    Require(CheckMmdRetargetSettings<FMMDPmxArmRetargetSettings>(), TEXT("FMMDPmxArmRetargetSettings default/copy/serialization mismatch"));
+    Require(CheckMmdRetargetSettings<FMMDPmxAuthoringIkTargetsSettings>(), TEXT("FMMDPmxAuthoringIkTargetsSettings default/copy/serialization mismatch"));
+    Require(CheckMmdRetargetSettings<FMMDPmxRetargetLocalFollowSettings>(), TEXT("FMMDPmxRetargetLocalFollowSettings default/copy/serialization mismatch"));
+    Require(CheckMmdRetargetSettings<FMMDPmxSourcePoseBakeSettings>(), TEXT("FMMDPmxSourcePoseBakeSettings default/copy/serialization mismatch"));
+    Require(CheckMmdRetargetSettings<FMMDPmxVirtualHipsSettings>(), TEXT("FMMDPmxVirtualHipsSettings default/copy/serialization mismatch"));
+    Require(CheckMmdRetargetSettings<FMMDPmxSpineSpaceSettings>(), TEXT("FMMDPmxSpineSpaceSettings default/copy/serialization mismatch"));
+    Require(CheckMmdRetargetSettings<FMMDPmxVirtualWaistSettings>(), TEXT("FMMDPmxVirtualWaistSettings default/copy/serialization mismatch"));
 
     FMMDPmxVirtualWaistSettings Waist, Override;
     Waist.BodyRoot.BoneName = TEXT("Original");

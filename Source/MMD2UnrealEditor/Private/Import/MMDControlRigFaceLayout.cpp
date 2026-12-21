@@ -247,6 +247,7 @@ void PublishDiscoveryMetadata(UControlRigBlueprint& Blueprint,
         GeneratedClass->SetSupportsControls(Metadata.bSupportsControls);
         GeneratedClass->SetExposesAnimatableControls(Metadata.bExposesAnimatableControls);
         GeneratedClass->SetSupportsInversion(Metadata.bSupportsInversion);
+        // UE 5.9 returns a mutable soft-object reference here, unlike the bool discovery getters.
         GeneratedClass->GetSourceHierarchyImport() = Blueprint.GetSourceHierarchyImport();
         GeneratedClass->SetPreviewSkeletalMesh(Blueprint.GetPreviewSkeletalMesh());
     }

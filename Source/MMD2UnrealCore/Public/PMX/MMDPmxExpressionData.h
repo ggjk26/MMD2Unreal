@@ -4,7 +4,7 @@
 #include "MMDPmxExpressionData.generated.h"
 
 USTRUCT()
-struct FMMDExpressionBoneOffset
+struct MMD2UNREALCORE_API FMMDExpressionBoneOffset
 {
     GENERATED_BODY()
     UPROPERTY() FName Bone;
@@ -12,14 +12,14 @@ struct FMMDExpressionBoneOffset
     UPROPERTY() FQuat Rotation = FQuat::Identity;
 };
 USTRUCT()
-struct FMMDExpressionReference
+struct MMD2UNREALCORE_API FMMDExpressionReference
 {
     GENERATED_BODY()
     UPROPERTY() int32 Index = INDEX_NONE;
     UPROPERTY() float Weight = 0.0f;
 };
 USTRUCT(BlueprintType)
-struct FMMDExpression
+struct MMD2UNREALCORE_API FMMDExpression
 {
     GENERATED_BODY()
     UPROPERTY(VisibleAnywhere, Category="PMX") FString NameJP;

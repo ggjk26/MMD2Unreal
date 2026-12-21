@@ -13,12 +13,12 @@ public class MMD2UnrealEditor : ModuleRules
             "CoreUObject",
             "Engine",
             "MMD2UnrealCore",
+            "UnrealEd", // Public factories derive from UFactory and FReimportHandler.
             "AnimGraphRuntime"
         });
 
         PrivateDependencyModuleNames.AddRange(new[]
         {
-            "UnrealEd",
             "AssetRegistry",
             "AssetTools",
             "AnimationCore",
@@ -42,12 +42,12 @@ public class MMD2UnrealEditor : ModuleRules
             "IKRig",
             "IKRigEditor",
             "AnimGraph",
-            "AnimGraphRuntime",
             "BlueprintGraph",
             "InterchangeCore",
             "Json",
             "Kismet",
             "PropertyEditor",
+            "PhysicsCore",
             "RenderCore",
             "RHI",
             "Slate",

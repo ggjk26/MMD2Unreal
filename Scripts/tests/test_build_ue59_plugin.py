@@ -1,6 +1,7 @@
 """Host-independent tests of the binary packaging contract (not UE compilation)."""
 import importlib.util
 import json
+import re
 from pathlib import Path
 import tempfile
 import subprocess
@@ -12,6 +13,9 @@ SCRIPT = Path(__file__).resolve().parents[1] / "build_ue59_plugin.py"
 spec = importlib.util.spec_from_file_location("build_ue59_plugin", SCRIPT)
 build = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build)
+spec = importlib.util.spec_from_file_location("audit_ue59", SCRIPT.with_name("audit_ue59.py"))
+audit = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(audit)
 
 
 class PackageTests(unittest.TestCase):
@@ -96,16 +100,64 @@ class PackageTests(unittest.TestCase):
         rules = (editor / "MMD2UnrealEditor.Build.cs").read_text(encoding="utf-8")
         self.assertNotRegex(rules, r'"KawaiiPhysics(?:Ed)?"')
 
-    def test_ue59_removed_members_and_read_only_getters(self):
-        for source in (build.ROOT / "Source").rglob("*"):
-            if source.suffix not in (".h", ".cpp"):
-                continue
-            code = source.read_text(encoding="utf-8-sig")
-            with self.subTest(source=source.name):
-                self.assertNotRegex(code, r"\bGet(?:SupportsControls|SupportsInversion|ExposesAnimatableControls)\s*\(\s*\)\s*=(?!=)")
-                if source.name.endswith(("Op.cpp", "RetargetRuntimeSettings.h", "RetargetRuntimeSettingsTests.cpp")):
-                    self.assertNotRegex(code, r"\bLODThreshold\b")
-                self.assertNotRegex(code, r"FEditorDelegates::OnAsset(?:PostImport|Reimport)\b")
+    def test_ue59_inventory(self):
+        count, rows = audit.inventory(build.ROOT / "Source")
+        self.assertGreater(count, 0)
+        self.assertEqual([r for r in rows if not r[-1]], [])
+        self.assertCountEqual([r[2] for r in rows], [audit.OLD_LOD] + ["Get" + f for f in audit.FLAGS] * 2)
+
+    def test_no_suffix_or_comment_bypass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            persistence = root / audit.EDITOR / "Tests/MMDControlRigPersistenceTests.cpp"
+            persistence.parent.mkdir(parents=True)
+            persistence.write_text(f"Rig->Get{audit.FLAGS[0]}()\n = true; // UE59-READ-ONLY: invalid\n")
+            (root / "other.inl").write_text(f"{audit.OLD_LOD} = 0;\n")
+            # Deliberately invalid legacy syntax for the multiline detection test.
+            (root / "other.Build.cs").write_text("FEditorDelegates \n :: OnAssetPostImport\n")
+            count, rows = audit.inventory(root)
+            self.assertEqual((count, len(rows)), (3, 3))
+            self.assertFalse(any(row[-1] for row in rows))
+
+    def test_public_exports_and_module_dependencies(self):
+        source = build.ROOT / "Source"
+        modules = {m["Name"] for m in build.read_json(build.ROOT / "MMD2Unreal.uplugin")["Modules"]}
+        self.assertEqual({p.name.removesuffix(".Build.cs") for p in source.rglob("*.Build.cs")}, modules)
+        for module in modules:
+            directory = source / module
+            rules = (directory / (module + ".Build.cs")).read_text()
+            public, private = rules.split("PrivateDependencyModuleNames", 1) if "PrivateDependencyModuleNames" in rules else (rules, "")
+            deps = re.findall(r'"(\w+)"', rules)
+            self.assertEqual(len(deps), len(set(deps)), module)
+            if module == "MMD2UnrealCore":
+                self.assertIn('"IKRig"', public)
+                self.assertNotIn('"UnrealEd"', rules)
+            else:
+                for dep in ("MMD2UnrealCore", "UnrealEd"):
+                    self.assertIn(f'"{dep}"', public)
+                for dep in ("PhysicsCore", "ControlRig", "ControlRigDeveloper", "IKRig", "IKRigEditor"):
+                    self.assertIn(f'"{dep}"', private)
+            for header in (directory / "Public").rglob("*.h"):
+                code = header.read_text(encoding="utf-8-sig")
+                for declaration in re.finditer(r"(?m)^U(?:STRUCT|CLASS)\(.*\)\s*", code):
+                    self.assertRegex(code[declaration.end():], rf"^(?:class|struct)\s+{module.upper()}_API\s+", header)
+
+    def test_all_retarget_settings_covered(self):
+        source = build.ROOT / "Source"
+        core = source / "MMD2UnrealCore"
+        editor = source / "MMD2UnrealEditor/Private"
+        headers = "\n".join(p.read_text(encoding="utf-8-sig") for p in (core / "Public").rglob("*.h"))
+        implementation = "\n".join(p.read_text(encoding="utf-8-sig") for p in (core / "Private").rglob("*.cpp"))
+        smoke = (editor / "Commandlets/MMDPluginSmokeCommandlet.cpp").read_text(encoding="utf-8-sig")
+        tests = (editor / "Tests/MMDRetargetRuntimeSettingsTests.cpp").read_text(encoding="utf-8-sig")
+        settings = re.findall(r"(\w+) : public FIKRetargetOpSettingsBase\b", headers)
+        ops = re.findall(r"(\w+) : public FIKRetargetOpBase\b", headers)
+        self.assertEqual(len(settings), 8)
+        self.assertCountEqual(settings, re.findall(r"UPROPERTY\(\)\s*(\w+Settings) Settings;", headers))
+        self.assertCountEqual(settings, re.findall(r"CheckMmdRetargetSettings<(\w+)>", smoke))
+        self.assertCountEqual(ops, re.findall(r"CheckProfile\.operator\(\)<(\w+)>", tests))
+        copies = re.findall(r"void (\w+)::CopySettingsAtRuntime\([^)]*\)\s*\{(.*?)\n\}", implementation, re.S)
+        self.assertCountEqual(settings, [name for name, body in copies if "MMD::CopyRetargetRuntimeFlags(" in body])
 
     def test_source_archive_without_git(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(build, "ROOT", Path(tmp)), \
