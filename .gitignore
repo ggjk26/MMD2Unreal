@@ -2,7 +2,7 @@
 Dist/
 
 # Unreal 生成物
-Binaries/Win64/UE5/
+Binaries/
 Intermediate/
 DerivedDataCache/
 Saved/

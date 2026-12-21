@@ -1,4 +1,5 @@
 #include "PMX/MMDPmxSourcePoseBakeOp.h"
+#include "PMX/MMDRetargetRuntimeSettings.h"
 #include "Animation/AnimSequence.h"
 #include "Retargeter/IKRetargetProcessor.h"
 
@@ -12,9 +13,7 @@ FMMDCreateSourcePoseBake& MMDSourcePoseBakeFactory()
 
 void FMMDPmxSourcePoseBakeSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* Other)
 {
-    bEnabled = Other->bEnabled;
-    LODThreshold = Other->LODThreshold;
-    bDebugDraw = Other->bDebugDraw;
+    MMD::CopyRetargetRuntimeFlags(*this, *Other);
 }
 
 bool FMMDPmxSourcePoseBakeOp::Initialize(const FIKRetargetProcessor&, const FRetargetSkeleton&,

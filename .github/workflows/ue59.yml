@@ -1,0 +1,73 @@
+name: UE 5.9 Win64 project plugin
+
+on:
+  push:
+    branches:
+      - feature/ue5.9-port
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify descriptor, source staging and packaging checks
+        run: python -m unittest discover -s Scripts/tests -v
+      - name: Report build configuration
+        env:
+          UE59_RUNNER: ${{ vars.UE59_RUNNER }}
+        run: |
+          if [ -z "$UE59_RUNNER" ]; then
+            echo "::notice::No UE59_RUNNER repository variable. Static checks only; no compiled plugin will be uploaded."
+          fi
+
+  buildplugin:
+    needs: static-checks
+    # Do not execute untrusted pull-request code on a persistent Windows host.
+    # Register a dedicated UE 5.9 runner with a matching label in UE59_RUNNER.
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/feature/ue5.9-port' || github.ref == 'refs/heads/main') &&
+      vars.UE59_RUNNER != ''
+    runs-on: [self-hosted, Windows, X64, "${{ vars.UE59_RUNNER }}"]
+    timeout-minutes: 120
+    concurrency:
+      group: mmd2unreal-ue59-build
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile and load-test the installed plugin
+        env:
+          UE59_ROOT: ${{ vars.UE59_ROOT }}
+        shell: pwsh
+        run: python Scripts/build_ue59_plugin.py --bootstrap-kawaii
+      - name: Upload precompiled Win64 project plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: MMD2Unreal-UE5.9-Win64-${{ github.sha }}
+          path: Dist/UE5.9/package/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload compile and Blueprint smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MMD2Unreal-UE5.9-logs-${{ github.sha }}
+          path: Dist/UE5.9/logs/
+          if-no-files-found: warn
+          retention-days: 14

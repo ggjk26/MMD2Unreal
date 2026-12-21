@@ -1,4 +1,5 @@
 #include "PMX/MMDPmxVirtualHipsOp.h"
+#include "PMX/MMDRetargetRuntimeSettings.h"
 
 #include "IKRigLogger.h"
 #include "Retargeter/IKRetargetProcessor.h"
@@ -22,9 +23,7 @@ void FMMDPmxVirtualHipsSettings::CopySettingsAtRuntime(
     const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
     const auto* Other = static_cast<const FMMDPmxVirtualHipsSettings*>(InSettingsToCopyFrom);
-    bEnabled = Other->bEnabled;
-    LODThreshold = Other->LODThreshold;
-    bDebugDraw = Other->bDebugDraw;
+    MMD::CopyRetargetRuntimeFlags(*this, *Other);
     TranslationOffset = Other->TranslationOffset;
 }
 
@@ -93,9 +92,7 @@ void FMMDPmxVirtualHipsOp::CollectRetargetedBones(TSet<int32>& OutRetargetedBone
 
 void FMMDPmxSpineSpaceSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* Other)
 {
-    bEnabled = Other->bEnabled;
-    LODThreshold = Other->LODThreshold;
-    bDebugDraw = Other->bDebugDraw;
+    MMD::CopyRetargetRuntimeFlags(*this, *Other);
 }
 
 bool FMMDPmxSpineSpaceOp::Initialize(const FIKRetargetProcessor& Processor,

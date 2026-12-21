@@ -12,6 +12,8 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "Editor.h"
+#include "Misc/CoreDelegates.h"
+#include "Subsystems/ImportSubsystem.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Factories/Factory.h"
@@ -28,6 +30,8 @@
 
 namespace
 {
+FDelegateHandle GPostProcessImportInitHandle;
+TWeakObjectPtr<UImportSubsystem> GPostProcessImportSubsystem;
 FDelegateHandle GPostProcessAssetPostImportHandle;
 FDelegateHandle GPostProcessAssetLoadedHandle;
 FDelegateHandle GPostProcessBlueprintPreCompileHandle;
@@ -517,14 +521,27 @@ void OnBlueprintPreCompile(UBlueprint* Blueprint)
     // generated graph from a global pre-compile hook.
     (void)Blueprint;
 }
+
+void BindPostProcessImportDelegates()
+{
+    UImportSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UImportSubsystem>() : nullptr;
+    if (!Subsystem) return;
+    GPostProcessImportSubsystem = Subsystem;
+    if (!GPostProcessAssetPostImportHandle.IsValid())
+    {
+        GPostProcessAssetPostImportHandle =
+            Subsystem->OnAssetPostImport.AddStatic(&OnAssetPostImport);
+    }
+}
 }
 
 void FMMDPmxPostProcessRepair::Startup()
 {
-    if (!GPostProcessAssetPostImportHandle.IsValid())
+    // Default-phase editor modules can load before the editor subsystems.
+    BindPostProcessImportDelegates();
+    if (!GPostProcessImportSubsystem.IsValid() && !GPostProcessImportInitHandle.IsValid())
     {
-        GPostProcessAssetPostImportHandle =
-            FEditorDelegates::OnAssetPostImport.AddStatic(&OnAssetPostImport);
+        GPostProcessImportInitHandle = FCoreDelegates::OnPostEngineInit.AddStatic(&BindPostProcessImportDelegates);
     }
     if (!GPostProcessAssetLoadedHandle.IsValid())
     {
@@ -538,11 +555,17 @@ void FMMDPmxPostProcessRepair::Startup()
 
 void FMMDPmxPostProcessRepair::Shutdown()
 {
-    if (GPostProcessAssetPostImportHandle.IsValid())
+    if (GPostProcessImportInitHandle.IsValid())
     {
-        FEditorDelegates::OnAssetPostImport.Remove(GPostProcessAssetPostImportHandle);
-        GPostProcessAssetPostImportHandle.Reset();
+        FCoreDelegates::OnPostEngineInit.Remove(GPostProcessImportInitHandle);
+        GPostProcessImportInitHandle.Reset();
     }
+    if (UImportSubsystem* Subsystem = GPostProcessImportSubsystem.Get())
+    {
+        Subsystem->OnAssetPostImport.Remove(GPostProcessAssetPostImportHandle);
+    }
+    GPostProcessImportSubsystem.Reset();
+    GPostProcessAssetPostImportHandle.Reset();
     if (GPostProcessAssetLoadedHandle.IsValid())
     {
         FCoreUObjectDelegates::OnAssetLoaded.Remove(GPostProcessAssetLoadedHandle);

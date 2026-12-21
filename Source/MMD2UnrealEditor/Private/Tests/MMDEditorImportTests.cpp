@@ -1676,7 +1676,7 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                 TestTrue(FString::Printf(TEXT("Control Rig contains shape control '%s'"), *ControlName.ToString()), bExists);
                 if (!bExists) return;
 
-                const FRigControlSettings Settings = RigHierarchy->Find<FRigControlElement>(Key)->Settings;
+                const FRigControlSettings Settings = RigHierarchy->MakeControlSettings(RigHierarchy->Find<FRigControlElement>(Key));
                 TestTrue(FString::Printf(TEXT("Control Rig '%s' uses shape '%s'"),
                     *ControlName.ToString(), ExpectedShape), Settings.ShapeName == FName(ExpectedShape));
                 const FTransform ShapeTransform = RigHierarchy->GetLocalControlShapeTransform(Key, true);
@@ -1696,7 +1696,7 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                     Control != nullptr);
                 if (!Control) return;
                 TestTrue(FString::Printf(TEXT("Control Rig '%s' shape color matches"), *ControlName.ToString()),
-                    Control->Settings.ShapeColor.Equals(ExpectedColor, 0.001f));
+                    RigHierarchy->MakeControlSettings(Control).ShapeColor.Equals(ExpectedColor, 0.001f));
             };
 
             auto TestControlParent = [&](const FName& ControlName, const FName& ExpectedParent)
@@ -1718,7 +1718,7 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                     Control != nullptr);
                 if (!Control) return;
                 TestEqual(FString::Printf(TEXT("Control Rig '%s' exposes rotation only"), *ControlName.ToString()),
-                    Control->Settings.ControlType, ERigControlType::Rotator);
+                    RigHierarchy->MakeControlSettings(Control).ControlType, ERigControlType::Rotator);
             };
 
             auto TestTransformControl = [&](const FName& ControlName)
@@ -1729,7 +1729,7 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                     Control != nullptr);
                 if (!Control) return;
                 TestEqual(FString::Printf(TEXT("Control Rig '%s' exposes a movable transform"), *ControlName.ToString()),
-                    Control->Settings.ControlType, ERigControlType::EulerTransform);
+                    RigHierarchy->MakeControlSettings(Control).ControlType, ERigControlType::EulerTransform);
             };
 
             auto TestEyeRotationLimits = [&](const FName& ControlName)
@@ -1740,7 +1740,7 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                     Control != nullptr);
                 if (!Control) return;
 
-                const FRigControlSettings& Settings = Control->Settings;
+                const FRigControlSettings Settings = RigHierarchy->MakeControlSettings(Control);
                 TestEqual(FString::Printf(TEXT("Control Rig '%s' uses a rotation-only control"), *ControlName.ToString()),
                     Settings.ControlType, ERigControlType::Rotator);
                 TestEqual(FString::Printf(TEXT("Control Rig '%s' has three local rotation limit channels"), *ControlName.ToString()),
@@ -1814,8 +1814,9 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                 TestTrue(FString::Printf(TEXT("Control Rig contains initial-value control '%s'"), *ControlName.ToString()),
                     Control != nullptr);
                 if (!Control) return;
+                const FRigControlSettings InitialSettings = RigHierarchy->MakeControlSettings(Control);
                 const FTransform InitialTransform = RigHierarchy->GetInitialControlValue(RigHierarchy->GetIndex(Key)).GetAsTransform(
-                    Control->Settings.ControlType, Control->Settings.PrimaryAxis);
+                    InitialSettings.ControlType, InitialSettings.PrimaryAxis);
                 TestTrue(FString::Printf(TEXT("Control Rig '%s' initial position matches"), *ControlName.ToString()),
                     InitialTransform.GetLocation().Equals(ExpectedPosition, 0.01f));
             };
@@ -1860,16 +1861,18 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                 {
                     ++FaceSliderCount;
                     const FRigControlElement* FaceControl = RigHierarchy->Find<FRigControlElement>(Control);
+                    const FRigControlSettings FaceControlSettings = FaceControl
+                        ? RigHierarchy->MakeControlSettings(FaceControl) : FRigControlSettings();
                     bAllFaceSlidersValid &= FaceControl &&
-                        FaceControl->Settings.ControlType == ERigControlType::Float &&
-                        FaceControl->Settings.PrimaryAxis == ERigControlAxis::Z &&
-                        FaceControl->Settings.ShapeName == FName(TEXT("Sphere_Solid")) &&
-                        FaceControl->Settings.bDrawLimits &&
-                        FaceControl->Settings.LimitEnabled.Num() == 1 &&
-                        FaceControl->Settings.LimitEnabled[0].bMinimum &&
-                        FaceControl->Settings.LimitEnabled[0].bMaximum &&
-                        FMath::IsNearlyEqual(FaceControl->Settings.MinimumValue.Get<float>(), -1.0f) &&
-                        FMath::IsNearlyEqual(FaceControl->Settings.MaximumValue.Get<float>(), 1.0f);
+                        FaceControlSettings.ControlType == ERigControlType::Float &&
+                        FaceControlSettings.PrimaryAxis == ERigControlAxis::Z &&
+                        FaceControlSettings.ShapeName == FName(TEXT("Sphere_Solid")) &&
+                        FaceControlSettings.bDrawLimits &&
+                        FaceControlSettings.LimitEnabled.Num() == 1 &&
+                        FaceControlSettings.LimitEnabled[0].bMinimum &&
+                        FaceControlSettings.LimitEnabled[0].bMaximum &&
+                        FMath::IsNearlyEqual(FaceControlSettings.MinimumValue.Get<float>(), -1.0f) &&
+                        FMath::IsNearlyEqual(FaceControlSettings.MaximumValue.Get<float>(), 1.0f);
                     const FRigElementKey ParentKey = RigHierarchy->GetFirstParent(Control);
                     bAllFaceSlidersValid &= ParentKey.Type == ERigElementType::Null &&
                         RigHierarchy->GetInitialLocalTransform(ParentKey).GetScale3D().Equals(
@@ -1881,9 +1884,11 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                 {
                     ++FaceLabelCount;
                     const FRigControlElement* LabelControl = RigHierarchy->Find<FRigControlElement>(Control);
+                    const FRigControlSettings LabelControlSettings = LabelControl
+                        ? RigHierarchy->MakeControlSettings(LabelControl) : FRigControlSettings();
                     bAllFaceLabelsValid &= LabelControl &&
-                        LabelControl->Settings.AnimationType == ERigControlAnimationType::VisualCue &&
-                        !LabelControl->Settings.DisplayName.IsNone();
+                        LabelControlSettings.AnimationType == ERigControlAnimationType::VisualCue &&
+                        !LabelControlSettings.DisplayName.IsNone();
                     if (LabelControl)
                     {
                         const FRigElementKey ParentKey = RigHierarchy->GetFirstParent(Control);
@@ -2213,10 +2218,11 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                     *ControlName.ToString()), Control);
                 if (Control)
                 {
+                    const FRigControlSettings ArmSettings = MmdRigHierarchy->MakeControlSettings(Control);
                     TestEqual(FString::Printf(TEXT("MMD FK control '%s' is a Rotator"),
-                        *ControlName.ToString()), Control->Settings.ControlType, ERigControlType::Rotator);
+                        *ControlName.ToString()), ArmSettings.ControlType, ERigControlType::Rotator);
                     TestEqual(FString::Printf(TEXT("MMD FK control '%s' uses Arrow_Solid"),
-                        *ControlName.ToString()), Control->Settings.ShapeName, FName(TEXT("Arrow_Solid")));
+                        *ControlName.ToString()), ArmSettings.ShapeName, FName(TEXT("Arrow_Solid")));
                 }
             }
 
@@ -2252,9 +2258,9 @@ bool FMMDEditorNativeAssetImportTest::RunTest(const FString& Parameters)
                 TestNotNull(FString::Printf(TEXT("MMD FK color chain '%s' exists"), *HandName.ToString()), Hand);
                 if (!UpperArm || !LowerArm || !Hand) return;
 
-                const FLinearColor& UpperArmColor = UpperArm->Settings.ShapeColor;
-                const FLinearColor& LowerArmColor = LowerArm->Settings.ShapeColor;
-                const FLinearColor& HandColor = Hand->Settings.ShapeColor;
+                const FLinearColor UpperArmColor = MmdRigHierarchy->MakeControlSettings(UpperArm).ShapeColor;
+                const FLinearColor LowerArmColor = MmdRigHierarchy->MakeControlSettings(LowerArm).ShapeColor;
+                const FLinearColor HandColor = MmdRigHierarchy->MakeControlSettings(Hand).ShapeColor;
                 TestTrue(FString::Printf(TEXT("MMD FK control '%s' keeps the side base color"),
                     *UpperArmName.ToString()), UpperArmColor.Equals(BaseColor, 0.001f));
                 TestTrue(FString::Printf(TEXT("MMD FK control '%s' is 10%% darker than upperarm"),

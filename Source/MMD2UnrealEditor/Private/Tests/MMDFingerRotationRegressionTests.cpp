@@ -149,7 +149,7 @@ bool FMMDFingerRotationAmplitudeTest::RunTest(const FString& Parameters)
     TArray<FTransform> Input = SourceReference;
     FRetargetRunParameters Run;
     Run.SourceGlobalPose = &Input;
-    Run.DeltaTime = 1.0 / 30.0;
+    Run.DeltaTime = 1.0f / 30.0f;
     const TArray<FTransform> Baseline = Processor.RunRetargeter(Run);
 
     int32 ValidatedChains = 0;

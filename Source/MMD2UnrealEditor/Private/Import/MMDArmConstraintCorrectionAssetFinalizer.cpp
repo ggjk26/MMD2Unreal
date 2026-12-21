@@ -8,7 +8,7 @@
 #include "Animation/MMDPmxAnimGraphNodes.h"
 #include "AnimationGraphSchema.h"
 #include "AnimGraphNode_ComponentToLocalSpace.h"
-#include "AnimGraphNode_KawaiiPhysics.h"
+#include "Import/MMDKawaiiNodeView.h"
 #include "AnimGraphNode_LocalToComponentSpace.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -142,20 +142,20 @@ UMMDPmxConstraintAnimGraphNode* FindPrimaryConstraintNode(UEdGraph& Graph)
     return nullptr;
 }
 
-UAnimGraphNode_KawaiiPhysics* FindFirstGeneratedKawaiiNode(UEdGraph& Graph)
+UEdGraphNode* FindFirstGeneratedKawaiiNode(UEdGraph& Graph)
 {
-    TArray<UAnimGraphNode_KawaiiPhysics*> Nodes;
+    TArray<UEdGraphNode*> Nodes;
     for (UEdGraphNode* Node : Graph.Nodes)
     {
-        UAnimGraphNode_KawaiiPhysics* Kawaii = Cast<UAnimGraphNode_KawaiiPhysics>(Node);
+        UEdGraphNode* Kawaii = MMD::IsKawaiiGraphNode(Node) ? Node : nullptr;
         if (Kawaii && Kawaii->NodeComment.StartsWith(
             GeneratedKawaiiNodeCommentPrefix, ESearchCase::CaseSensitive))
         {
             Nodes.Add(Kawaii);
         }
     }
-    Nodes.Sort([](const UAnimGraphNode_KawaiiPhysics& A,
-        const UAnimGraphNode_KawaiiPhysics& B)
+    Nodes.Sort([](const UEdGraphNode& A,
+        const UEdGraphNode& B)
     {
         if (A.NodePosX != B.NodePosX)
         {
@@ -168,7 +168,7 @@ UAnimGraphNode_KawaiiPhysics* FindFirstGeneratedKawaiiNode(UEdGraph& Graph)
 
 void PlaceCorrectionOutsideKawaiiGroup(
     UMMDArmAntiClippingAnimGraphNode& Correction,
-    const UAnimGraphNode_KawaiiPhysics& FirstKawaii)
+    const UEdGraphNode& FirstKawaii)
 {
     // Generated Kawaii comments use roughly 90 px horizontal / 80 px vertical
     // padding. Keep this node decisively outside that visual group so it reads
@@ -400,7 +400,7 @@ void MergeResolverBackIntoPrimary(
 bool RestoreDeferredDependencySplit(
     UAnimBlueprint& Blueprint,
     UEdGraph& Graph,
-    UAnimGraphNode_KawaiiPhysics& FirstKawaii,
+    UEdGraphNode& FirstKawaii,
     TArray<FString>& Warnings)
 {
     UMMDPmxConstraintAnimGraphNode* Resolver = FindDependencyResolveNode(Graph);
@@ -501,7 +501,7 @@ bool ConfigureDeferredArmDependencies(
 
     UMMDArmAntiClippingAnimGraphNode* Correction = FindCorrectionNode(*Graph);
     UMMDPmxConstraintAnimGraphNode* Primary = FindPrimaryConstraintNode(*Graph);
-    UAnimGraphNode_KawaiiPhysics* FirstKawaii = FindFirstGeneratedKawaiiNode(*Graph);
+    UEdGraphNode* FirstKawaii = FindFirstGeneratedKawaiiNode(*Graph);
     if (!Correction || !Primary)
     {
         Warnings.Add(TEXT("ArmConstraintCorrection.DependencyResolveNodesUnavailable"));
@@ -715,7 +715,7 @@ bool EnsureGeneratedComponentSpaceSlot(
         return false;
     }
 
-    UAnimGraphNode_KawaiiPhysics* FirstKawaii = FindFirstGeneratedKawaiiNode(*Graph);
+    UEdGraphNode* FirstKawaii = FindFirstGeneratedKawaiiNode(*Graph);
     if (!FirstKawaii)
     {
         // Physics-disabled graphs remain on Builder::Apply's normal schema

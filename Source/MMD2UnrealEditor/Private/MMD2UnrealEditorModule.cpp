@@ -16,6 +16,7 @@
 namespace
 {
 FDelegateHandle GPmxMorphRenamedHandle;
+bool bInteractiveToolsStarted = false;
 
 void OnPmxMorphRenamed(UObject* Object, UObject* OldOuter, FName OldName)
 {
@@ -122,10 +123,16 @@ void FMMD2UnrealEditorModule::StartupModule()
     // AssetRegistry/ObjectModified finalizer. Do not also register the legacy
     // ImportSubsystem callbacks: the PMX factory owns a custom ImportObject
     // path and those callbacks are neither reliable nor component-space aware.
-    EnsureProjectMotionBlurDefaultDisabled();
     EnsurePmxTextureFactoryFormatsRegistered();
-    FMMDFaceControlPanelVisualizer::Startup();
-    FMMDVmdExportTool::Get().Startup();
+    // Commandlets (including the installed-plugin smoke check) need the
+    // factories, not interactive Slate/Sequencer extenders or config writes.
+    if (!IsRunningCommandlet())
+    {
+        EnsureProjectMotionBlurDefaultDisabled();
+        FMMDFaceControlPanelVisualizer::Startup();
+        FMMDVmdExportTool::Get().Startup();
+        bInteractiveToolsStarted = true;
+    }
 }
 
 void FMMD2UnrealEditorModule::ShutdownModule()
@@ -134,8 +141,12 @@ void FMMD2UnrealEditorModule::ShutdownModule()
     FCoreUObjectDelegates::OnObjectRenamed.Remove(GPmxMorphRenamedHandle);
     GPmxMorphRenamedHandle.Reset();
     FMMDPmxFinalizeProgress::Shutdown();
-    FMMDVmdExportTool::Get().Shutdown();
-    FMMDFaceControlPanelVisualizer::Shutdown();
+    if (bInteractiveToolsStarted)
+    {
+        FMMDVmdExportTool::Get().Shutdown();
+        FMMDFaceControlPanelVisualizer::Shutdown();
+        bInteractiveToolsStarted = false;
+    }
 }
 
 IMPLEMENT_MODULE(FMMD2UnrealEditorModule, MMD2UnrealEditor)

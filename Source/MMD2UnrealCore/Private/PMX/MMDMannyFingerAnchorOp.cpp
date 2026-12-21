@@ -1,4 +1,5 @@
 #include "PMX/MMDMannyFingerAnchorOp.h"
+#include "PMX/MMDRetargetRuntimeSettings.h"
 
 #include "IKRigLogger.h"
 #include "Retargeter/IKRetargetProcessor.h"
@@ -83,9 +84,7 @@ bool ParseMannyFingerBone(const FName BoneName, EMMDSide& OutSide,
 void FMMDMannyFingerAnchorSettings::CopySettingsAtRuntime(
     const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-    bEnabled = InSettingsToCopyFrom->bEnabled;
-    LODThreshold = InSettingsToCopyFrom->LODThreshold;
-    bDebugDraw = InSettingsToCopyFrom->bDebugDraw;
+    MMD::CopyRetargetRuntimeFlags(*this, *InSettingsToCopyFrom);
     MaxJointRotationDegrees = static_cast<const FMMDMannyFingerAnchorSettings*>(InSettingsToCopyFrom)->MaxJointRotationDegrees;
 }
 

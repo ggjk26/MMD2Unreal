@@ -10,7 +10,7 @@
 namespace MMD { struct FMMDPmxModel; }
 
 USTRUCT()
-struct FMMDImportedIkLink
+struct MMD2UNREALEDITOR_API FMMDImportedIkLink
 {
     GENERATED_BODY()
 
@@ -21,7 +21,7 @@ struct FMMDImportedIkLink
 };
 
 USTRUCT()
-struct FMMDImportedBone
+struct MMD2UNREALEDITOR_API FMMDImportedBone
 {
     GENERATED_BODY()
 
@@ -45,7 +45,7 @@ struct FMMDImportedBone
 };
 
 USTRUCT()
-struct FMMDImportedMorph
+struct MMD2UNREALEDITOR_API FMMDImportedMorph
 {
     GENERATED_BODY()
 

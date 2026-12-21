@@ -1,6 +1,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "PMX/MMDPmxArmRetargetOp.h"
+#include "PMX/MMDPmxSourcePoseBakeOp.h"
 #include "PMX/MMDPmxRetargetLocalFollowOp.h"
 #include "PMX/MMDPmxAuthoringIkTargetsOp.h"
 #include "PMX/MMDPmxVirtualWaistOp.h"
@@ -14,14 +16,55 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMMDRetargetRuntimeSettingsTest,
 
 bool FMMDRetargetRuntimeSettingsTest::RunTest(const FString&)
 {
-    // Exercise the engine's profile dispatch used by the RTG preview, not just
-    // a direct call on the derived settings. Both ops previously hit checkNoEntry.
+    // Check profile dispatch for all eight native op types. A disabled op
+    // can later be re-enabled, so an old tier bound must not survive a reset.
+    auto CheckProfile = [this]<typename TOp>()
+    {
+        FInstancedStruct Instance = FInstancedStruct::Make<TOp>();
+        auto& Current = Instance.GetMutable<TOp>().Settings;
+        using TSettings = decltype(TOp::Settings);
+        const FString Name = TSettings::StaticStruct()->GetName();
+        TSettings Incoming;
+        Incoming.MaxLOD = 4;
+        Incoming.MinTier = 1;
+        Incoming.MaxTier = 2;
+        FRetargetProfile Profile;
+        Profile.RetargetOpProfiles.Emplace(NAME_None, TSettings::StaticStruct(), &Incoming);
+        TestTrue(Name + TEXT(" profile applied"),
+            Profile.ApplyOpProfilesToOpStruct(Instance, ECopyOpSettingsContext::Runtime));
+        TestTrue(Name + TEXT(" independent LOD and tier bounds"),
+            Current.MaxLOD == 4 && Current.MinTier == 1 && Current.MaxTier == 2);
+        TestTrue(Name + TEXT(" inclusive quality range"),
+            !Current.IsAllowedAtTier(0) && Current.IsAllowedAtTier(1) &&
+            Current.IsAllowedAtTier(2) && !Current.IsAllowedAtTier(3));
+        TSettings Defaults;
+        Current.CopySettingsAtRuntime(&Defaults);
+        TestTrue(Name + TEXT(" clears every bound"),
+            Current.MaxLOD == INDEX_NONE && Current.MinTier == INDEX_NONE && Current.MaxTier == INDEX_NONE &&
+            Current.IsAllowedAtTier(0) && Current.IsAllowedAtTier(3));
+        // Pre-initialization uses the engine's complete reflected copy instead.
+        TestTrue(Name + TEXT(" pre-initialization copies all bounds"),
+            Profile.ApplyOpProfilesToOpStruct(Instance, ECopyOpSettingsContext::PreInitialize) &&
+            Current.MaxLOD == 4 && Current.MinTier == 1 && Current.MaxTier == 2);
+    };
+    CheckProfile.operator()<FMMDPmxRetargetLocalFollowOp>();
+    CheckProfile.operator()<FMMDPmxVirtualWaistOp>();
+    CheckProfile.operator()<FMMDPmxVirtualHipsOp>();
+    CheckProfile.operator()<FMMDPmxSpineSpaceOp>();
+    CheckProfile.operator()<FMMDPmxArmRetargetOp>();
+    CheckProfile.operator()<FMMDPmxSourcePoseBakeOp>();
+    CheckProfile.operator()<FMMDPmxAuthoringIkTargetsOp>();
+    CheckProfile.operator()<FMMDMannyFingerAnchorOp>();
+
+    // Exercise the individual settings that may change without reinitialization.
     FInstancedStruct Follow = FInstancedStruct::Make<FMMDPmxRetargetLocalFollowOp>();
     auto& FollowSettings = Follow.GetMutable<FMMDPmxRetargetLocalFollowOp>().Settings;
     FollowSettings.Bones.AddDefaulted_GetRef().BoneName = TEXT("OriginalHelper");
     FMMDPmxRetargetLocalFollowSettings FollowOverride;
     FollowOverride.bEnabled = false;
-    FollowOverride.LODThreshold = 2;
+    FollowOverride.MaxLOD = 2;
+    FollowOverride.MinTier = 1;
+    FollowOverride.MaxTier = 3;
     FollowOverride.bDebugDraw = false;
     FollowOverride.Bones.AddDefaulted_GetRef().BoneName = TEXT("DifferentHelper");
     FRetargetProfile FollowProfile;
@@ -30,7 +73,9 @@ bool FMMDRetargetRuntimeSettingsTest::RunTest(const FString&)
     TestTrue(TEXT("Runtime profile dispatches local follow settings"),
         FollowProfile.ApplyOpProfilesToOpStruct(Follow, ECopyOpSettingsContext::Runtime));
     TestFalse(TEXT("Follow enabled flag copied"), FollowSettings.bEnabled);
-    TestEqual(TEXT("Follow LOD copied"), FollowSettings.LODThreshold, 2);
+    TestEqual(TEXT("Follow LOD copied"), FollowSettings.MaxLOD, 2);
+    TestEqual(TEXT("Follow minimum tier copied"), FollowSettings.MinTier, 1);
+    TestEqual(TEXT("Follow maximum tier copied"), FollowSettings.MaxTier, 3);
     TestFalse(TEXT("Follow debug flag copied"), FollowSettings.bDebugDraw);
     TestEqual(TEXT("Cached follow bone setup preserved"),
         FollowSettings.Bones[0].BoneName, FName(TEXT("OriginalHelper")));
@@ -42,7 +87,11 @@ bool FMMDRetargetRuntimeSettingsTest::RunTest(const FString&)
     WaistSettings.LowerBodyRoot.BoneName = TEXT("Lower");
     FMMDPmxVirtualWaistSettings WaistOverride;
     WaistOverride.bEnabled = false;
-    WaistOverride.LODThreshold = 3;
+    WaistSettings.MinTier = 1;
+    WaistSettings.MaxTier = 2;
+    WaistOverride.MinTier = INDEX_NONE;
+    WaistOverride.MaxTier = INDEX_NONE;
+    WaistOverride.MaxLOD = 3;
     WaistOverride.bDebugDraw = false;
     WaistOverride.PivotOffset = FVector(1.0, 2.0, 3.0);
     FRetargetProfile WaistProfile;
@@ -51,7 +100,9 @@ bool FMMDRetargetRuntimeSettingsTest::RunTest(const FString&)
     TestTrue(TEXT("Runtime profile dispatches virtual waist settings"),
         WaistProfile.ApplyOpProfilesToOpStruct(Waist, ECopyOpSettingsContext::Runtime));
     TestFalse(TEXT("Waist enabled flag copied"), WaistSettings.bEnabled);
-    TestEqual(TEXT("Waist LOD copied"), WaistSettings.LODThreshold, 3);
+    TestEqual(TEXT("Waist LOD copied"), WaistSettings.MaxLOD, 3);
+    TestEqual(TEXT("Waist minimum tier cleared"), WaistSettings.MinTier, INDEX_NONE);
+    TestEqual(TEXT("Waist maximum tier cleared"), WaistSettings.MaxTier, INDEX_NONE);
     TestFalse(TEXT("Waist debug flag copied"), WaistSettings.bDebugDraw);
     TestTrue(TEXT("Runtime pivot offset copied"), WaistSettings.PivotOffset.Equals(WaistOverride.PivotOffset));
     TestEqual(TEXT("Cached body root preserved"), WaistSettings.BodyRoot.BoneName, FName(TEXT("Center")));
@@ -78,7 +129,7 @@ bool FMMDRetargetRuntimeSettingsTest::RunTest(const FString&)
     OriginalBinding.TargetController = TEXT("左足ＩＫ");
     FMMDPmxAuthoringIkTargetsSettings AuthoringOverride;
     AuthoringOverride.bEnabled = false;
-    AuthoringOverride.LODThreshold = 4;
+    AuthoringOverride.MaxLOD = 4;
     AuthoringOverride.bEnableKneePrebend = true;
     AuthoringOverride.Targets.AddDefaulted_GetRef().TargetEffector = TEXT("左つま先");
     FRetargetProfile AuthoringProfile;
@@ -87,7 +138,7 @@ bool FMMDRetargetRuntimeSettingsTest::RunTest(const FString&)
     TestTrue(TEXT("Runtime profile dispatches authoring IK settings"),
         AuthoringProfile.ApplyOpProfilesToOpStruct(AuthoringIk, ECopyOpSettingsContext::Runtime));
     TestFalse(TEXT("Authoring IK enabled flag copied"), AuthoringSettings.bEnabled);
-    TestEqual(TEXT("Authoring IK LOD copied"), AuthoringSettings.LODThreshold, 4);
+    TestEqual(TEXT("Authoring IK LOD copied"), AuthoringSettings.MaxLOD, 4);
     TestTrue(TEXT("Knee prebend switch copied at runtime"),
         AuthoringSettings.bEnableKneePrebend);
     TestEqual(TEXT("Cached authoring binding count preserved"), AuthoringSettings.Targets.Num(), 1);

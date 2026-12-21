@@ -246,7 +246,7 @@ bool FMMDBidirectionalRetargetTest::RunTest(const FString& Parameters)
             TArray<FTransform> Input = Reference;
             FRetargetRunParameters Run;
             Run.SourceGlobalPose = &Input;
-            Run.DeltaTime = 1.0 / 30.0;
+            Run.DeltaTime = 1.0f / 30.0f;
             const TArray<FTransform> Baseline = Processor.RunRetargeter(Run);
             if (!TestTrue(TEXT("Translation test target roots exist"),
                 Baseline.IsValidIndex(Body) && Baseline.IsValidIndex(Root))) return false;
@@ -363,7 +363,7 @@ bool FMMDBidirectionalRetargetTest::RunTest(const FString& Parameters)
             TArray<FTransform> Input = Reference;
             FRetargetRunParameters Run;
             Run.SourceGlobalPose = &Input;
-            Run.DeltaTime = 1.0 / 30.0;
+            Run.DeltaTime = 1.0f / 30.0f;
             const TArray<FTransform> Baseline = Processor.RunRetargeter(Run);
             const int32 Pelvis = Target->GetRefSkeleton().FindBoneIndex(TEXT("pelvis"));
             if (!TestTrue(TEXT("Baseline pelvis exists"), Baseline.IsValidIndex(Pelvis))) return false;

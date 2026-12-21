@@ -638,23 +638,6 @@ static FVector KawaiiBodyBonePosition(const FMMDPmxRigidBody& Body,
     return FVector::ZeroVector;
 }
 
-static void SetKawaiiLimitTransform(FCollisionLimitBase& Limit, const FMMDPmxRigidBody& Source,
-    const FMMDNormalizedSkeleton& Skeleton, const FMMDCoordinateConverter& Converter)
-{
-    Limit.bEnable = true;
-    Limit.SourceType = ECollisionSourceType::AnimNode;
-    const int32 NormalizedIndex = Skeleton.SourceToNormalized.IsValidIndex(Source.BoneIndex)
-        ? Skeleton.SourceToNormalized[Source.BoneIndex] : INDEX_NONE;
-    Limit.DrivingBone.BoneName = NormalizedBoneName(Skeleton, NormalizedIndex);
-    // FMMDPmxRigidBody is still in PMX source space.  Convert both the body
-    // position and the related-bone position before taking the local offset;
-    // subtracting raw PMX coordinates here breaks both the axis basis and the
-    // centimetre scale for every generated limit.
-    Limit.OffsetLocation = Converter.ToUnrealPosition(Source.Position) -
-        KawaiiBodyBonePosition(Source, Skeleton, Converter);
-    Limit.OffsetRotation = ConvertEuler(Converter, Source.Rotation).Rotator();
-}
-
 /**
  * Build one collision-only PhysicsAsset from PMX mode-0 bodies.
  *
@@ -979,7 +962,7 @@ static void AddKawaiiConversionWarnings(const FMMDPmxModel& Model,
     }
 }
 
-static void PopulateKawaiiNode(UAnimGraphNode_KawaiiPhysics& GraphNode, const FKawaiiNodeView& View,
+static void PopulateKawaiiNode(UEdGraphNode& GraphNode, const FKawaiiNodeView& View,
     const FMMDPmxModel& Model, const FMMDNormalizedSkeleton& Skeleton,
     const FMMDCoordinateConverter& Converter, const FMMDKawaiiChain& Chain,
     UPhysicsAsset* PhysicsAsset, const bool bAllowWorldCollision)
@@ -1020,17 +1003,10 @@ static void PopulateKawaiiNode(UAnimGraphNode_KawaiiPhysics& GraphNode, const FK
     {
         View.ExcludeBones->Add(FBoneReference(ExcludedBoneName));
     }
-    View.AdditionalRootBones->Reset();
+    View.ResetRootsAndConstraints();
     for (int32 RootIndex = 1; RootIndex < Chain.RootBones.Num(); ++RootIndex)
-    {
-        FKawaiiPhysicsRootBoneSetting& RootSetting =
-            View.AdditionalRootBones->AddDefaulted_GetRef();
-        RootSetting.RootBone.BoneName = Chain.RootBones[RootIndex];
-    }
+        View.AddRoot(Chain.RootBones[RootIndex]);
     View.ResetInlineLimits();
-    View.BoneConstraints->Reset();
-    *View.BoneConstraintsDataAsset = nullptr;
-    View.BoneConstraintsData->Reset();
     // Collision is deliberately sourced from one generated `_ALL` asset for
     // every non-chest node. Chest-root nodes intentionally leave this unset.
     // Keep all inline arrays empty so a chain cannot duplicate or diverge from
@@ -1063,12 +1039,12 @@ static void PopulateKawaiiNode(UAnimGraphNode_KawaiiPhysics& GraphNode, const FK
     // merges roots that share this exact parent.
     if (Chain.SimulationBaseBone != NAME_None)
     {
-        *View.SimulationSpace = EKawaiiPhysicsSimulationSpace::BaseBoneSpace;
+        View.SetBaseBoneSpace(true);
         View.SimulationBaseBone->BoneName = Chain.SimulationBaseBone;
     }
     else
     {
-        *View.SimulationSpace = EKawaiiPhysicsSimulationSpace::ComponentSpace;
+        View.SetBaseBoneSpace(false);
         View.SimulationBaseBone->BoneName = NAME_None;
     }
     *View.Gravity = FVector(0.0f, 0.0f, -150.0f);
@@ -1118,11 +1094,7 @@ static void PopulateKawaiiNode(UAnimGraphNode_KawaiiPhysics& GraphNode, const FK
         const FIntPoint Pair(FMath::Min(NormalizedA, NormalizedB), FMath::Max(NormalizedA, NormalizedB));
         if (ConstraintPairs.Contains(Pair)) return;
         ConstraintPairs.Add(Pair);
-        FModifyBoneConstraint& Constraint = View.BoneConstraints->AddDefaulted_GetRef();
-        Constraint.Bone1.BoneName = Skeleton.Bones[Pair.X].AssetName;
-        Constraint.Bone2.BoneName = Skeleton.Bones[Pair.Y].AssetName;
-        Constraint.bOverrideCompliance = true;
-        Constraint.ComplianceType = EXPBDComplianceType::Leather;
+        View.AddConstraint(Skeleton.Bones[Pair.X].AssetName, Skeleton.Bones[Pair.Y].AssetName);
     };
     for (const FMMDPmxJoint& Source : Model.Joints)
     {
@@ -1146,24 +1118,23 @@ static void PopulateKawaiiNode(UAnimGraphNode_KawaiiPhysics& GraphNode, const FK
     GraphNode.ReconstructNode();
 }
 
-static void BuildKawaiiConstraintsDataAsset(UAnimGraphNode_KawaiiPhysics& GraphNode, const FKawaiiNodeView& View,
+static void BuildKawaiiConstraintsDataAsset(UEdGraphNode& GraphNode, const FKawaiiNodeView& View,
     USkeleton* TargetSkeleton, const FString& PhysicsBasePath, const FString& MeshName,
     TArray<FString>& Warnings)
 {
-    if (View.BoneConstraints->IsEmpty()) return;
+    if (View.ConstraintCount() == 0) return;
     const FString AssetName = ObjectTools::SanitizeObjectName(TEXT("BC_") + MeshName +
         TEXT("_PMX_") + View.RootBone->BoneName.ToString());
     const FString PackageName = PhysicsBasePath / TEXT("Phy") / AssetName;
     const FString ObjectPath = PackageName + TEXT(".") + AssetName;
-    UKawaiiPhysicsBoneConstraintsDataAsset* Asset =
-        LoadObject<UKawaiiPhysicsBoneConstraintsDataAsset>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn);
+    UObject* Asset = StaticLoadObject(View.ConstraintAssetClass(), nullptr, *ObjectPath, nullptr, LOAD_NoWarn);
     bool bCreated = false;
     if (!Asset)
     {
         UPackage* Package = CreatePackage(*PackageName);
         if (Package)
         {
-            Asset = NewObject<UKawaiiPhysicsBoneConstraintsDataAsset>(Package, *AssetName,
+            Asset = NewObject<UObject>(Package, View.ConstraintAssetClass(), FName(*AssetName),
                 RF_Public | RF_Standalone | RF_Transactional);
             bCreated = Asset != nullptr;
         }
@@ -1173,19 +1144,14 @@ static void BuildKawaiiConstraintsDataAsset(UAnimGraphNode_KawaiiPhysics& GraphN
         Warnings.Add(FString::Printf(TEXT("Unable to create %s; keeping inline bone constraints"), *ObjectPath));
         return;
     }
-    Asset->Modify();
-    Asset->BoneConstraintsData.Reset();
-    for (const FModifyBoneConstraint& Constraint : *View.BoneConstraints)
+    if (!View.WriteConstraintAsset(*Asset, TargetSkeleton))
     {
-        Asset->BoneConstraintsData.AddDefaulted_GetRef().Update(Constraint);
+        Warnings.Add(FString::Printf(TEXT("Incompatible Kawaii constraint asset layout at %s; keeping inline constraints"), *ObjectPath));
+        if (bCreated) Asset->ClearFlags(RF_Public | RF_Standalone);
+        return;
     }
-    Asset->PreviewSkeleton = TargetSkeleton;
-    Asset->UpdatePreviewBoneList();
     Asset->MarkPackageDirty();
     if (bCreated) FAssetRegistryModule::AssetCreated(Asset);
-    *View.BoneConstraintsDataAsset = Asset;
-    View.BoneConstraints->Reset();
-    *View.BoneConstraintsData = Asset->GenerateBoneConstraints();
     GraphNode.ReconstructNode();
 }
 
@@ -1237,8 +1203,8 @@ static bool IsObsoleteMmdPhysicsNode(const UEdGraphNode* Node)
 
 static bool IsGeneratedKawaiiNode(const UEdGraphNode* Node)
 {
-    const UAnimGraphNode_KawaiiPhysics* KawaiiNode =
-        Cast<UAnimGraphNode_KawaiiPhysics>(Node);
+    const UEdGraphNode* KawaiiNode =
+        MMD::IsKawaiiGraphNode(Node) ? Node : nullptr;
     return KawaiiNode && KawaiiNode->NodeComment.StartsWith(
         GeneratedKawaiiNodeCommentPrefix, ESearchCase::CaseSensitive);
 }
@@ -1408,14 +1374,16 @@ static bool WireKawaiiGeneratedNodes(UAnimBlueprint& Blueprint,
     if (!PreparePostProcessGraph(Blueprint, AnimGraph, Root, InputPose, Constraint, Sdef)) return false;
 
     const TArray<FMMDKawaiiChain> Chains = BuildKawaiiChains(Model, Skeleton, Converter);
-    TArray<UAnimGraphNode_KawaiiPhysics*> KawaiiNodes;
+    TArray<UEdGraphNode*> KawaiiNodes;
     KawaiiNodes.Reserve(Chains.Num());
     for (const FMMDKawaiiChain& Chain : Chains)
     {
-        FGraphNodeCreator<UAnimGraphNode_KawaiiPhysics> Creator(*AnimGraph);
-        UAnimGraphNode_KawaiiPhysics* KawaiiNode = Creator.CreateNode();
-        Creator.Finalize();
-        if (!KawaiiNode) continue;
+        UEdGraphNode* KawaiiNode = CreateKawaiiGraphNode(*AnimGraph);
+        if (!KawaiiNode)
+        {
+            Warnings.Add(TEXT("PhysicsRetargetWarning.KawaiiPhysicsEd graph class unavailable"));
+            return false;
+        }
         FKawaiiNodeView View;
         if (!View.Bind(*KawaiiNode))
         {
@@ -1433,7 +1401,7 @@ static bool WireKawaiiGeneratedNodes(UAnimBlueprint& Blueprint,
         KawaiiNode->NodeComment = FString::Printf(
             TEXT("PMX Kawaii Chain | Root: %s | Roots: %d | Limits: %d | Constraints: %d"),
             *RootName, Chain.RootBones.Num(), Chain.EffectiveColliderIndices.Num(),
-            View.BoneConstraints->Num() + View.BoneConstraintsData->Num());
+            View.ConstraintCount() + View.CachedConstraintCount());
         KawaiiNode->bCommentBubbleVisible = true;
         KawaiiNodes.Add(KawaiiNode);
     }
@@ -1446,7 +1414,7 @@ static bool WireKawaiiGeneratedNodes(UAnimBlueprint& Blueprint,
     TArray<UEdGraphNode*> PoseNodes;
     PoseNodes.Add(InputPose);
     PoseNodes.Add(Constraint);
-    for (UAnimGraphNode_KawaiiPhysics* Node : KawaiiNodes) PoseNodes.Add(Node);
+    for (UEdGraphNode* Node : KawaiiNodes) PoseNodes.Add(Node);
     PoseNodes.Add(Sdef);
     PoseNodes.Add(Root);
     for (UEdGraphNode* Node : PoseNodes)
@@ -1541,7 +1509,7 @@ static bool WireKawaiiGeneratedNodes(UAnimBlueprint& Blueprint,
         int32 MaxY = MIN_int32;
         constexpr int32 FallbackNodeWidth = 220;
         constexpr int32 FallbackNodeHeight = 140;
-        for (UAnimGraphNode_KawaiiPhysics* Node : KawaiiNodes)
+        for (UEdGraphNode* Node : KawaiiNodes)
         {
             if (!Node) continue;
             const int32 Width = Node->NodeWidth > 0 ? Node->NodeWidth : FallbackNodeWidth;
@@ -1563,7 +1531,7 @@ static bool WireKawaiiGeneratedNodes(UAnimBlueprint& Blueprint,
         KawaiiGroupComment->NodeWidth = FMath::Max(400, MaxX - MinX + PaddingX * 2);
         KawaiiGroupComment->NodeHeight = FMath::Max(180, MaxY - MinY + PaddingY * 2);
         KawaiiGroupComment->ClearNodesUnderComment();
-        for (UAnimGraphNode_KawaiiPhysics* Node : KawaiiNodes)
+        for (UEdGraphNode* Node : KawaiiNodes)
         {
             if (Node) KawaiiGroupComment->AddNodeUnderComment(Node);
         }
@@ -1669,9 +1637,8 @@ bool FMMDKawaiiHairAngleLimitTest::RunTest(const FString& Parameters)
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint);
     Graph->Schema = UAnimationGraphSchema::StaticClass();
     Blueprint->FunctionGraphs.Add(Graph);
-    FGraphNodeCreator<UAnimGraphNode_KawaiiPhysics> Creator(*Graph);
-    UAnimGraphNode_KawaiiPhysics* Node = Creator.CreateNode();
-    Creator.Finalize();
+    UEdGraphNode* Node = CreateKawaiiGraphNode(*Graph);
+    if (!TestNotNull(TEXT("Native Kawaii graph class is registered"), Node)) return false;
     FKawaiiNodeView View;
     if (!TestTrue(TEXT("Installed KawaiiPhysics layout is supported"), View.Bind(*Node)))
     {
@@ -1759,9 +1726,8 @@ bool FMMDKawaiiSkirtConstraintsTest::RunTest(const FString& Parameters)
     UEdGraph* Graph = NewObject<UEdGraph>(Blueprint);
     Graph->Schema = UAnimationGraphSchema::StaticClass();
     Blueprint->FunctionGraphs.Add(Graph);
-    FGraphNodeCreator<UAnimGraphNode_KawaiiPhysics> Creator(*Graph);
-    UAnimGraphNode_KawaiiPhysics* Node = Creator.CreateNode();
-    Creator.Finalize();
+    UEdGraphNode* Node = CreateKawaiiGraphNode(*Graph);
+    if (!TestNotNull(TEXT("Native Kawaii graph class is registered"), Node)) return false;
     FKawaiiNodeView View;
     if (!TestTrue(TEXT("Installed KawaiiPhysics layout is supported"), View.Bind(*Node)))
     {
@@ -1769,20 +1735,22 @@ bool FMMDKawaiiSkirtConstraintsTest::RunTest(const FString& Parameters)
         return false;
     }
     PopulateKawaiiNode(*Node, View, Model, Skeleton, Converter, Chains[0], nullptr, false);
-    TestEqual(TEXT("Inferred links reach the native node"), View.BoneConstraints->Num(), 8);
+    TestEqual(TEXT("Grouped skirt has three additional roots"), View.AdditionalRootNames().Num(), Chains[0].RootBones.Num() - 1);
+    TestEqual(TEXT("Inferred links reach the native node"), View.ConstraintCount(), 8);
     const FString TestPath = TEXT("/Game/__MMDKawaiiTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     TArray<FString> Warnings;
     BuildKawaiiConstraintsDataAsset(*Node, View, Blueprint->TargetSkeleton, TestPath, TEXT("Skirt"), Warnings);
-    UKawaiiPhysicsBoneConstraintsDataAsset* Asset = *View.BoneConstraintsDataAsset;
+    UObject* Asset = View.ConstraintAsset();
     TestNotNull(TEXT("Native constraint DataAsset is bound"), Asset);
     if (Asset)
     {
-        TestEqual(TEXT("DataAsset generates all eight runtime constraints"), Asset->GenerateBoneConstraints().Num(), 8);
-        TestTrue(TEXT("No duplicate inline constraints"), View.BoneConstraints->IsEmpty());
+        TestEqual(TEXT("All eight constraints reach the runtime cache"), View.CachedConstraintCount(), 8);
+        TestEqual(TEXT("Persistent constraint count"), View.AssetConstraintCount(), 8);
+        TestTrue(TEXT("No duplicate inline constraints"), View.ConstraintCount() == 0);
         PopulateKawaiiNode(*Node, View, Model, Skeleton, Converter, Chains[0], nullptr, false);
         BuildKawaiiConstraintsDataAsset(*Node, View, Blueprint->TargetSkeleton, TestPath, TEXT("Skirt"), Warnings);
-        TestTrue(TEXT("Rebuild reuses the same asset"), *View.BoneConstraintsDataAsset == Asset);
-        TestEqual(TEXT("Rebuild replaces rather than appends"), Asset->BoneConstraintsData.Num(), 8);
+        TestTrue(TEXT("Rebuild reuses the same asset"), View.ConstraintAsset() == Asset);
+        TestEqual(TEXT("Rebuild replaces rather than appends"), View.AssetConstraintCount(), 8);
         FAssetRegistryModule::AssetDeleted(Asset);
         Asset->GetOutermost()->SetDirtyFlag(false);
         Asset->ClearFlags(RF_Public | RF_Standalone);
@@ -1812,7 +1780,7 @@ bool FMMDKawaiiSkirtConstraintsTest::RunTest(const FString& Parameters)
     Swap(DuplicateJoint.RigidBodyA, DuplicateJoint.RigidBodyB);
     Model.Joints.Add(DuplicateJoint);
     PopulateKawaiiNode(*Node, View, Model, Skeleton, Converter, Chains[0], nullptr, false);
-    TestEqual(TEXT("Duplicate reversed joints yield one constraint per bone pair"), View.BoneConstraints->Num(), 4);
+    TestEqual(TEXT("Duplicate reversed joints yield one constraint per bone pair"), View.ConstraintCount(), 4);
     Skeleton.Bones.AddDefaulted_GetRef().AssetName = TEXT("other_attachment");
     Skeleton.Bones[10].ParentIndex = Skeleton.Bones.Num() - 1;
     TestEqual(TEXT("Joints never merge different animated parents"), BuildKawaiiChains(Model, Skeleton, Converter).Num(), 2);

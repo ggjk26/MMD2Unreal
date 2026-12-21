@@ -120,9 +120,10 @@ bool ExtractFaceLabel(const AControlRigShapeActor& ShapeActor, FString& OutLabel
         {
             const FRigControlElement* Control = Hierarchy->Find<FRigControlElement>(
                 FRigElementKey(ShapeActor.ControlName, ERigElementType::Control));
-            if (Control && !Control->Settings.DisplayName.IsNone())
+            const FName DisplayName = Control ? Hierarchy->MakeControlSettings(Control).DisplayName : NAME_None;
+            if (!DisplayName.IsNone())
             {
-                OutLabel = Control->Settings.DisplayName.ToString();
+                OutLabel = DisplayName.ToString();
                 return !OutLabel.IsEmpty();
             }
         }

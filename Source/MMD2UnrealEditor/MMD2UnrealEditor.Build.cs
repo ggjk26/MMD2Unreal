@@ -13,12 +13,12 @@ public class MMD2UnrealEditor : ModuleRules
             "CoreUObject",
             "Engine",
             "MMD2UnrealCore",
+            "UnrealEd", // Public factories derive from UFactory and FReimportHandler.
             "AnimGraphRuntime"
         });
 
         PrivateDependencyModuleNames.AddRange(new[]
         {
-            "UnrealEd",
             "AssetRegistry",
             "AssetTools",
             "AnimationCore",
@@ -42,12 +42,12 @@ public class MMD2UnrealEditor : ModuleRules
             "IKRig",
             "IKRigEditor",
             "AnimGraph",
-            "AnimGraphRuntime",
             "BlueprintGraph",
             "InterchangeCore",
             "Json",
             "Kismet",
             "PropertyEditor",
+            "PhysicsCore",
             "RenderCore",
             "RHI",
             "Slate",
@@ -65,9 +65,7 @@ public class MMD2UnrealEditor : ModuleRules
             "RigVMDeveloper"
         });
 
-        // Native graph nodes are required. MMDKawaiiNodeView resolves property
-        // offsets from the loaded plugin because 1.21 and 1.22 differ.
-        PrivateDependencyModuleNames.Add("KawaiiPhysics");
-        PrivateDependencyModuleNames.Add("KawaiiPhysicsEd");
+        // KawaiiPhysics is loaded by the .uplugin dependency. Native nodes
+        // are accessed by reflection so binary installations work without UHT headers.
     }
 }

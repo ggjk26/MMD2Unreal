@@ -1,4 +1,5 @@
 #include "PMX/MMDPmxVirtualWaistOp.h"
+#include "PMX/MMDRetargetRuntimeSettings.h"
 
 #include "IKRigLogger.h"
 #include "Retargeter/IKRetargetProcessor.h"
@@ -9,9 +10,7 @@ void FMMDPmxVirtualWaistSettings::CopySettingsAtRuntime(
     const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
     const auto* Other = static_cast<const FMMDPmxVirtualWaistSettings*>(InSettingsToCopyFrom);
-    bEnabled = Other->bEnabled;
-    LODThreshold = Other->LODThreshold;
-    bDebugDraw = Other->bDebugDraw;
+    MMD::CopyRetargetRuntimeFlags(*this, *Other);
     PivotOffset = Other->PivotOffset;
     // Body root references require reinitialization of Waist; do not copy them here.
 }

@@ -179,11 +179,15 @@ bool CheckControlDrivesBone(FAutomationTestBase& Test, UControlRigBlueprint& Blu
     Test.AddInfo(FString::Printf(TEXT("%s shape libraries: Blueprint=%d runtime=%d"), *Blueprint.GetName(),
         Blueprint.GetShapeLibraries().Num(), Rig->GetShapeLibraries().Num()));
     Test.TestFalse(TEXT("Runtime retains a shape library after cold load"), Rig->GetShapeLibraries().IsEmpty());
-    for (const FRigControlElement* Element : Rig->GetHierarchy()->GetControls())
+    const URigHierarchy* ShapeHierarchy = Rig->GetHierarchy();
+    if (!Test.TestNotNull(TEXT("Runtime rig has a hierarchy"), ShapeHierarchy)) return false;
+    for (const FRigControlElement* Element : ShapeHierarchy->GetControlElements())
     {
-        if (!Element->Settings.bShapeVisible) continue;
+        if (!Test.TestNotNull(TEXT("Control element is valid"), Element)) continue;
+        const FRigControlSettings Settings = ShapeHierarchy->MakeControlSettings(Element);
+        if (!Settings.bShapeVisible) continue;
         const FControlRigShapeDefinition* Shape = UControlRigShapeLibrary::GetShapeByName(
-            Element->Settings.ShapeName, Rig->GetShapeLibraries(), Rig->GetShapeLibraryNameMap(), false);
+            Settings.ShapeName, Rig->GetShapeLibraries(), Rig->GetShapeLibraryNameMap(), false);
         if (Test.TestNotNull(*FString::Printf(TEXT("Visible control %s resolves its shape"), *Element->GetKey().Name.ToString()), Shape))
             Test.TestNotNull(TEXT("Control shape proxy can be loaded without compiling CR"), Shape->GetShapeProxy());
     }
@@ -291,13 +295,13 @@ bool FMMDControlRigPersistenceTest::RunTest(const FString& Parameters)
             Rig->Status != BS_Dirty && Rig->Status != BS_Error);
         bAllValid &= TestTrue(
             *FString::Printf(TEXT("%s advertises controls to Sequencer"), Prefix),
-            Rig->GetSupportsControls());
+            Rig->GetSupportsControls()); // UE59-READ-ONLY: verify persisted discovery flag.
         bAllValid &= TestTrue(
             *FString::Printf(TEXT("%s advertises animatable controls to Sequencer"), Prefix),
-            Rig->GetExposesAnimatableControls());
+            Rig->GetExposesAnimatableControls()); // UE59-READ-ONLY: verify persisted discovery flag.
         bAllValid &= TestTrue(
             *FString::Printf(TEXT("%s advertises inversion for Layered Control Rig"), Prefix),
-            Rig->GetSupportsInversion());
+            Rig->GetSupportsInversion()); // UE59-READ-ONLY: verify persisted discovery flag.
 
         bAllValid &= TestNotNull(
             *FString::Printf(TEXT("%s has a generated class after import finalization"), Prefix),
@@ -307,13 +311,13 @@ bool FMMDControlRigPersistenceTest::RunTest(const FString& Parameters)
         {
             bAllValid &= TestTrue(
                 *FString::Printf(TEXT("%s generated class advertises controls"), Prefix),
-                GeneratedClass->GetSupportsControls());
+                GeneratedClass->GetSupportsControls()); // UE59-READ-ONLY: verify persisted discovery flag.
             bAllValid &= TestTrue(
                 *FString::Printf(TEXT("%s generated class advertises animatable controls"), Prefix),
-                GeneratedClass->GetExposesAnimatableControls());
+                GeneratedClass->GetExposesAnimatableControls()); // UE59-READ-ONLY: verify persisted discovery flag.
             bAllValid &= TestTrue(
                 *FString::Printf(TEXT("%s generated class advertises inversion"), Prefix),
-                GeneratedClass->GetSupportsInversion());
+                GeneratedClass->GetSupportsInversion()); // UE59-READ-ONLY: verify persisted discovery flag.
             bAllValid &= TestNotNull(
                 *FString::Printf(TEXT("%s generated class CDO is initialized"), Prefix),
                 GeneratedClass->GetDefaultObject());

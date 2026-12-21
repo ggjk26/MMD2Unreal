@@ -590,6 +590,7 @@ UControlRigBlueprint* BuildControlRig(const FMMDNormalizedSkeleton& Skeleton,
     Blueprint->SetAutoVMRecompile(false);
     Blueprint->SetFlags(RF_Public | RF_Standalone);
     Blueprint->SetPreviewMesh(&Mesh, false);
+    // UE 5.9 exposes this source link as a mutable TSoftObjectPtr<UObject>&.
     Blueprint->GetSourceHierarchyImport() = &Mesh;
 
     URigHierarchy* Hierarchy = Blueprint->GetHierarchy();
