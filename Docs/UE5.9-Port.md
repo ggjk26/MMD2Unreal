@@ -36,14 +36,15 @@ MyProject/
 
 - 在 GitHub 仓库 Settings → Actions → Runners 注册自托管 Windows x64 runner，并设置专用 label（例如 `ue59`）。
 - Settings → Secrets and variables → Actions → Variables 中设置 `UE59_RUNNER=ue59`。
-- 设置 `UE59_ROOT` 为该机器 UE5.9 根目录；不设置时默认 `C:\Program Files\Epic Games\UE_5.9`。
+- 设置 `UE59_ROOT` 为该机器 UE5.9 根目录；未设置时依次检查 %ProgramFiles%\Epic Games\UE_5.9 和 %USERPROFILE%\Epic Games\UE_5.9。
 - 构建只在可信的移植分支/main 的 push 或手动运行上启动；公开 PR 只进行静态测试。工作流合并到默认分支后可通过 Actions 手动运行。
 - Runner 需要访问 GitHub 官方 KawaiiPhysics release，以及 UE 安装目录的写权限（仅当需要临时安装依赖时）。如果 KawaiiPhysics 已在 Engine/Plugins 下存在，脚本不会替换它，而是检查 1.22.1、实际 BuildId 和模块 DLL。若未安装则自动下载经过 SHA-256 校验的官方 5.9 二进制包，临时安装并在结束后删除。不同 BuildId 时失败，不伪造兼容性；请先为当前引擎编译 KawaiiPhysics 后再重试。
 
-本地也可以在 PowerShell 直接执行：
+本地在插件源码根目录打开 PowerShell 后执行下列命令。GitHub 下载的源码 ZIP 解压后也可使用，此时 BuildInfo.json 的 revision 为 null。
 
 ```powershell
-python Scripts/build_ue59_plugin.py --engine-root 'C:\Program Files\Epic Games\UE_5.9'
+python Scripts/build_ue59_plugin.py
+# 自定义路径可加 --engine-root 'D:\Epic Games\UE_5.9'
 # 仅当构建机允许临时安装官方依赖时，添加 --bootstrap-kawaii
 ```
 

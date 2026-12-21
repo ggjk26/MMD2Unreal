@@ -107,6 +107,31 @@ class PackageTests(unittest.TestCase):
                     self.assertNotRegex(code, r"\bLODThreshold\b")
                 self.assertNotRegex(code, r"FEditorDelegates::OnAsset(?:PostImport|Reimport)\b")
 
+    def test_source_archive_without_git(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(build, "ROOT", Path(tmp)), \
+                patch.dict(build.os.environ, {}, clear=True), patch.object(build.subprocess, "check_output") as git:
+            self.assertIsNone(build.source_revision())
+            git.assert_not_called()
+            build.os.environ["GITHUB_SHA"] = "ci-commit"
+            self.assertEqual(build.source_revision(), "ci-commit")
+            (Path(tmp) / ".git").mkdir()
+            del build.os.environ["GITHUB_SHA"]
+            git.side_effect = FileNotFoundError
+            self.assertIsNone(build.source_revision())
+
+    def test_engine_root_priority(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp)), \
+                patch.dict(build.os.environ, {"UE59_ROOT": "", "ProgramFiles": str(Path(tmp) / "standard")}):
+            personal = Path(tmp) / "Epic Games/UE_5.9"
+            standard = Path(tmp) / "standard/Epic Games/UE_5.9"
+            for root in (personal, standard):
+                version = root / "Engine/Build/Build.version"
+                version.parent.mkdir(parents=True)
+                version.touch()
+                self.assertEqual(build.default_engine_root(), root)
+            build.os.environ["UE59_ROOT"] = str(Path(tmp) / "custom")
+            self.assertEqual(build.default_engine_root(), Path(tmp) / "custom")
+
     def test_engine_version_guard(self):
         with tempfile.TemporaryDirectory() as tmp:
             engine = Path(tmp)

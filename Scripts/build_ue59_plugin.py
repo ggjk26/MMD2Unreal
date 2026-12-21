@@ -181,9 +181,32 @@ def smoke_project(editor: Path, package: Path, scratch: Path, logs: Path, versio
     require(not (project / "Source").exists(), "Smoke project must not have a Source directory.")
     log = logs / "blueprint-smoke.log"
     run_logged([editor, project_file, "-run=MMDPluginSmoke", "-unattended", "-nop4",
-                "-nosplash", "-nullrhi", "-nosound", "-stdout", "-FullStdOutLogOutput"], log)
+                "-nosplash", "-nullrhi", "-nosound", "-stdout", "-UTF8Output", "-FullStdOutLogOutput"], log)
     require(SMOKE_MARKER in log.read_text(encoding="utf-8"),
             "Editor exited without the plugin smoke-test success marker.")
+
+
+def source_revision():
+    # An archive has no .git. Do not report the enclosing project's revision.
+    if revision := os.environ.get("GITHUB_SHA"):
+        return revision
+    if (ROOT / ".git").exists():
+        try:
+            return subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                           text=True, stderr=subprocess.DEVNULL).strip() or None
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return None
+
+
+def default_engine_root():
+    if root := os.environ.get("UE59_ROOT"):
+        return Path(root)
+    standard = Path(os.getenv("ProgramFiles") or r"C:\Program Files") / "Epic Games/UE_5.9"
+    personal = Path.home() / "Epic Games/UE_5.9"
+    if not (standard / "Engine/Build/Build.version").is_file() and (personal / "Engine/Build/Build.version").is_file():
+        return personal
+    return standard
 
 
 def build(engine: Path, output: Path, bootstrap: bool):
@@ -205,7 +228,7 @@ def build(engine: Path, output: Path, bootstrap: bool):
         built = scratch / "BuiltPlugin"
         with kawaii_dependency(engine, scratch, build_id, bootstrap):
             run_logged([uat, "BuildPlugin", f"-Plugin={source / 'MMD2Unreal.uplugin'}",
-                        f"-Package={built}", "-TargetPlatforms=Win64", "-Rocket"], logs / "buildplugin.log")
+                        f"-Package={built}", "-TargetPlatforms=Win64", "-Rocket", "-utf8output"], logs / "buildplugin.log")
             validate_mmd(built, build_id)
             descriptor_path = built / "MMD2Unreal.uplugin"
             descriptor = read_json(descriptor_path)
@@ -219,13 +242,9 @@ def build(engine: Path, output: Path, bootstrap: bool):
                 pdb.unlink()
             # Must succeed from a content-only project before publishing.
             smoke_project(editor, built, scratch, logs, version)
-            revision = os.environ.get("GITHUB_SHA", "")
-            if not revision:
-                revision = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
-                                                   text=True).strip()
             write_json(built / "BuildInfo.json", {
                 "plugin_version": descriptor["VersionName"], "engine_version": version,
-                "engine_build_id": build_id, "platform": "Win64", "revision": revision,
+                "engine_build_id": build_id, "platform": "Win64", "revision": source_revision(),
                 "kawaii_physics_version": KP_VERSION, "kawaii_physics_download": KP_URL,
                 "blueprint_project_smoke": "passed",
             })
@@ -239,7 +258,7 @@ def build(engine: Path, output: Path, bootstrap: bool):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine-root", type=Path,
-                        default=Path(os.getenv("UE59_ROOT") or r"C:\Program Files\Epic Games\UE_5.9"))
+                        default=default_engine_root())
     parser.add_argument("--output", type=Path, default=ROOT / "Dist/UE5.9")
     parser.add_argument("--bootstrap-kawaii", action="store_true",
                         help="Temporarily install the SHA-256-pinned official dependency if absent.")
