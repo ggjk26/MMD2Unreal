@@ -5,7 +5,7 @@
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/MMDPmxAnimGraphNodes.h"
 #include "AnimationGraphSchema.h"
-#include "AnimGraphNode_KawaiiPhysics.h"
+#include "Import/MMDKawaiiNodeView.h"
 #include "AnimGraphNode_Root.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
@@ -1098,11 +1098,11 @@ UMMDArmAntiClippingAnimGraphNode* FindAntiNode(UEdGraph& Graph)
 
 UEdGraphNode* FindDownstreamNode(UEdGraph& Graph)
 {
-    TArray<UAnimGraphNode_KawaiiPhysics*> KawaiiNodes;
+    TArray<UEdGraphNode*> KawaiiNodes;
     for (UEdGraphNode* Node : Graph.Nodes)
     {
-        UAnimGraphNode_KawaiiPhysics* Kawaii =
-            Cast<UAnimGraphNode_KawaiiPhysics>(Node);
+        UEdGraphNode* Kawaii =
+            MMD::IsKawaiiGraphNode(Node) ? Node : nullptr;
         if (Kawaii && Kawaii->NodeComment.StartsWith(
             GeneratedKawaiiNodeCommentPrefix,
             ESearchCase::CaseSensitive))
@@ -1112,8 +1112,8 @@ UEdGraphNode* FindDownstreamNode(UEdGraph& Graph)
     }
 
     KawaiiNodes.Sort([](
-        const UAnimGraphNode_KawaiiPhysics& A,
-        const UAnimGraphNode_KawaiiPhysics& B)
+        const UEdGraphNode& A,
+        const UEdGraphNode& B)
     {
         if (A.NodePosX != B.NodePosX)
         {

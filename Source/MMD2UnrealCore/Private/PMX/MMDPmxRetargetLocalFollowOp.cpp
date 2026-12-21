@@ -1,4 +1,5 @@
 #include "PMX/MMDPmxRetargetLocalFollowOp.h"
+#include "PMX/MMDRetargetRuntimeSettings.h"
 
 #include "Retargeter/IKRetargetProcessor.h"
 
@@ -6,9 +7,7 @@ void FMMDPmxRetargetLocalFollowSettings::CopySettingsAtRuntime(
     const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
     // Bones require reinitialization: keep them consistent with cached BoneIndices.
-    bEnabled = InSettingsToCopyFrom->bEnabled;
-    LODThreshold = InSettingsToCopyFrom->LODThreshold;
-    bDebugDraw = InSettingsToCopyFrom->bDebugDraw;
+    MMD::CopyRetargetRuntimeFlags(*this, *InSettingsToCopyFrom);
 }
 
 bool FMMDPmxRetargetLocalFollowOp::Initialize(const FIKRetargetProcessor& Processor,

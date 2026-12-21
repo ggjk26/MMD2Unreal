@@ -1,4 +1,5 @@
 #include "PMX/MMDPmxArmRetargetOp.h"
+#include "PMX/MMDRetargetRuntimeSettings.h"
 #include "IKRigLogger.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Semantic/MMDBoneSemanticRegistry.h"
@@ -15,9 +16,7 @@ bool DescendsFrom(const FRetargetSkeleton& Skeleton, int32 Bone, int32 Root)
 
 void FMMDPmxArmRetargetSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* Other)
 {
-    bEnabled = Other->bEnabled;
-    LODThreshold = Other->LODThreshold;
-    bDebugDraw = Other->bDebugDraw;
+    MMD::CopyRetargetRuntimeFlags(*this, *Other);
     HandContactAlpha = static_cast<const FMMDPmxArmRetargetSettings*>(Other)->HandContactAlpha;
 }
 

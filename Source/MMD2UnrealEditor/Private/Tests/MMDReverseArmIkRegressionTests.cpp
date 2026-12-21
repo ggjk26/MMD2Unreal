@@ -152,7 +152,7 @@ bool FMMDReverseArmIkIsolationTest::RunTest(const FString& Parameters)
     TArray<FTransform> Input = Reference;
     FRetargetRunParameters Run;
     Run.SourceGlobalPose = &Input;
-    Run.DeltaTime = 1.0 / 30.0;
+    Run.DeltaTime = 1.0f / 30.0f;
     const TArray<FTransform> Baseline = Processor.RunRetargeter(Run);
 
     const FName SourceArmChainName = Controller->GetSourceChain(FName(TEXT("LeftArm")));

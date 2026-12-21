@@ -179,11 +179,16 @@ bool CheckControlDrivesBone(FAutomationTestBase& Test, UControlRigBlueprint& Blu
     Test.AddInfo(FString::Printf(TEXT("%s shape libraries: Blueprint=%d runtime=%d"), *Blueprint.GetName(),
         Blueprint.GetShapeLibraries().Num(), Rig->GetShapeLibraries().Num()));
     Test.TestFalse(TEXT("Runtime retains a shape library after cold load"), Rig->GetShapeLibraries().IsEmpty());
-    for (const FRigControlElement* Element : Rig->GetHierarchy()->GetControls())
+    const URigHierarchy* ShapeHierarchy = Rig->GetHierarchy();
+    if (!Test.TestNotNull(TEXT("Runtime rig has a hierarchy"), ShapeHierarchy)) return false;
+    for (const FRigElementKey& Key : ShapeHierarchy->GetAllKeys(true, ERigElementType::Control))
     {
-        if (!Element->Settings.bShapeVisible) continue;
+        const FRigControlElement* Element = ShapeHierarchy->Find<FRigControlElement>(Key);
+        if (!Test.TestNotNull(TEXT("Control key resolves"), Element)) continue;
+        const FRigControlSettings Settings = ShapeHierarchy->MakeControlSettings(Element);
+        if (!Settings.bShapeVisible) continue;
         const FControlRigShapeDefinition* Shape = UControlRigShapeLibrary::GetShapeByName(
-            Element->Settings.ShapeName, Rig->GetShapeLibraries(), Rig->GetShapeLibraryNameMap(), false);
+            Settings.ShapeName, Rig->GetShapeLibraries(), Rig->GetShapeLibraryNameMap(), false);
         if (Test.TestNotNull(*FString::Printf(TEXT("Visible control %s resolves its shape"), *Element->GetKey().Name.ToString()), Shape))
             Test.TestNotNull(TEXT("Control shape proxy can be loaded without compiling CR"), Shape->GetShapeProxy());
     }

@@ -69,6 +69,44 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "manifest entry"):
                 build.validate_modules(plugin, ("Editor",), "ue59")
 
+    def test_kawaii_binary_install_without_generated_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin = Path(tmp) / "KawaiiPhysics"
+            binary = plugin / "Binaries/Win64"
+            binary.mkdir(parents=True)
+            build.write_json(plugin / "KawaiiPhysics.uplugin", {"VersionName": build.KP_VERSION})
+            modules = {name: f"UnrealEditor-{name}.dll" for name in build.KP_MODULES}
+            for dll in modules.values():
+                (binary / dll).write_bytes(b"fixture")
+            build.write_json(binary / "UnrealEditor.modules", {"BuildId": "ue59", "Modules": modules})
+            build.validate_kawaii(plugin, "ue59")
+            self.assertFalse((plugin / "Source").exists())
+            (binary / modules["KawaiiPhysicsEd"]).unlink()
+            with self.assertRaisesRegex(RuntimeError, "missing/empty"):
+                build.validate_kawaii(plugin, "ue59")
+
+    def test_binary_plugin_has_no_kawaii_compile_time_dependency(self):
+        editor = build.ROOT / "Source/MMD2UnrealEditor"
+        for source in editor.rglob("*"):
+            if source.suffix not in (".h", ".cpp"):
+                continue
+            with self.subTest(source=source.name):
+                self.assertNotRegex(source.read_text(encoding="utf-8-sig"),
+                                    r'(?m)^\s*#\s*include\s*[<"][^>"]*KawaiiPhysics[^>"]*[>"]')
+        rules = (editor / "MMD2UnrealEditor.Build.cs").read_text(encoding="utf-8")
+        self.assertNotRegex(rules, r'"KawaiiPhysics(?:Ed)?"')
+
+    def test_ue59_removed_members_and_read_only_getters(self):
+        for source in (build.ROOT / "Source").rglob("*"):
+            if source.suffix not in (".h", ".cpp"):
+                continue
+            code = source.read_text(encoding="utf-8-sig")
+            with self.subTest(source=source.name):
+                self.assertNotRegex(code, r"\bGet(?:SupportsControls|SupportsInversion|ExposesAnimatableControls)\s*\(\s*\)\s*=(?!=)")
+                if source.name.endswith(("Op.cpp", "RetargetRuntimeSettings.h", "RetargetRuntimeSettingsTests.cpp")):
+                    self.assertNotRegex(code, r"\bLODThreshold\b")
+                self.assertNotRegex(code, r"FEditorDelegates::OnAsset(?:PostImport|Reimport)\b")
+
     def test_engine_version_guard(self):
         with tempfile.TemporaryDirectory() as tmp:
             engine = Path(tmp)

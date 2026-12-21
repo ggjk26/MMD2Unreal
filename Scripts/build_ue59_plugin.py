@@ -86,12 +86,6 @@ def validate_kawaii(plugin: Path, build_id: str):
     require(info.get("VersionName") == KP_VERSION,
             f"KawaiiPhysics {KP_VERSION} required for this build; found {info.get('VersionName')}.")
     validate_modules(plugin, KP_MODULES, build_id)
-    for header in (
-        "Source/KawaiiPhysics/Public/AnimNode_KawaiiPhysics.h",
-        "Source/KawaiiPhysicsEd/Public/AnimGraphNode_KawaiiPhysics.h",
-    ):
-        require((plugin / header).is_file(),
-                f"KawaiiPhysics headers missing: {header}. Install the release with source headers.")
 
 
 def safe_extract(archive: Path, dest: Path):
@@ -115,7 +109,7 @@ def kawaii_dependency(engine: Path, scratch: Path, build_id: str, bootstrap: boo
         yield existing
         return
     require(bootstrap, f"KawaiiPhysics {KP_VERSION} not found under Engine/Plugins; "
-            "install the official 5.9 binary with headers or pass --bootstrap-kawaii.")
+            "install the official 5.9 binary or pass --bootstrap-kawaii.")
     archive = scratch / "KawaiiPhysics.zip"
     print(f"Downloading pinned KawaiiPhysics {KP_VERSION}...", flush=True)
     with urllib.request.urlopen(KP_URL, timeout=120) as response, archive.open("wb") as out:

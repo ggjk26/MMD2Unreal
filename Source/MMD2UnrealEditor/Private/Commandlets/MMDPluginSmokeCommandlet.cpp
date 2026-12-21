@@ -9,6 +9,7 @@
 #include "Materials/MaterialFunction.h"
 #include "Modules/ModuleManager.h"
 #include "PluginDescriptor.h"
+#include "PMX/MMDPmxVirtualWaistOp.h"
 #include "Rig/IKRigDefinition.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -42,14 +43,39 @@ int32 UMMDPluginSmokeCommandlet::Main(const FString& /*Params*/)
     Require(Kawaii.IsValid() && Kawaii->GetDescriptor().VersionName == TEXT("1.22.1"),
         TEXT("Expected the tested KawaiiPhysics 1.22.1 dependency"));
 
-    // Exercise reflected layouts on an actual graph node, not just sizeof()
-    // against the headers used to compile this plugin.
-    UAnimGraphNode_KawaiiPhysics* Node = NewObject<UAnimGraphNode_KawaiiPhysics>();
+    FMMDPmxVirtualWaistSettings Waist, Override;
+    Waist.BodyRoot.BoneName = TEXT("Original");
+    Override.MaxLOD = 3;
+    Override.MinTier = 1;
+    Override.MaxTier = 2;
+    Waist.CopySettingsAtRuntime(&Override);
+    Require(Waist.MaxLOD == 3 && Waist.MinTier == 1 && Waist.MaxTier == 2 &&
+        Waist.BodyRoot.BoneName == FName(TEXT("Original")), TEXT("Retarget runtime settings mismatch"));
+
+    // Verify that the native classes can be used from the installed binaries.
+    UClass* GraphClass = MMD::KawaiiGraphClass();
+    UEdGraphNode* Node = GraphClass ? NewObject<UEdGraphNode>(GetTransientPackage(), GraphClass) : nullptr;
     MMD::FKawaiiNodeView View;
     if (!Node || !View.Bind(*Node))
     {
         Require(false, *FString::Printf(TEXT("KawaiiPhysics reflected field mismatch: %s"),
             *View.InvalidField.ToString()));
+    }
+    else
+    {
+        View.ResetRootsAndConstraints();
+        View.AddRoot(TEXT("Secondary"));
+        View.AddConstraint(TEXT("Left"), TEXT("Right"));
+        const auto Pair = View.ConstraintNames(0);
+        Require(Pair.Key == FName(TEXT("Left")) && Pair.Value == FName(TEXT("Right")),
+            TEXT("Kawaii constraint bones did not round-trip"));
+        View.SetBaseBoneSpace(true);
+        Require(View.IsBaseBoneSpace() && View.AdditionalRootNames().Contains(FName(TEXT("Secondary"))),
+            TEXT("Kawaii root or simulation space did not round-trip"));
+        UObject* Asset = NewObject<UObject>(GetTransientPackage(), View.ConstraintAssetClass());
+        Require(Asset && View.WriteConstraintAsset(*Asset, nullptr) && View.ConstraintAsset() == Asset &&
+            View.AssetConstraintCount() == 1 && View.CachedConstraintCount() == 1 && View.ConstraintCount() == 0,
+            TEXT("Kawaii asset or runtime constraint conversion failed"));
     }
 
     Require(UMMDPmxFactory::StaticClass() != nullptr, TEXT("PMX factory unavailable"));

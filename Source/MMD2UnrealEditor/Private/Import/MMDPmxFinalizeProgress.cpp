@@ -7,6 +7,9 @@
 #include "ControlRigGizmoLibrary.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Misc/CoreDelegates.h"
+#include "Subsystems/ImportSubsystem.h"
 #include "EditorModeManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Factories/Factory.h"
@@ -27,6 +30,8 @@
 
 namespace
 {
+FDelegateHandle GFinalizeImportInitHandle;
+TWeakObjectPtr<UImportSubsystem> GFinalizeImportSubsystem;
 FDelegateHandle GAssetPostImportHandle;
 FDelegateHandle GAssetReimportHandle;
 FDelegateHandle GAssetLoadedHandle;
@@ -562,19 +567,32 @@ void OnAssetLoaded(UObject* LoadedObject)
     }
     ScheduleLoadedRig(Cast<UControlRigBlueprint>(LoadedObject));
 }
-}
 
-void FMMDPmxFinalizeProgress::Startup()
+void BindFinalizeImportDelegates()
 {
+    UImportSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UImportSubsystem>() : nullptr;
+    if (!Subsystem) return;
+    GFinalizeImportSubsystem = Subsystem;
     if (!GAssetPostImportHandle.IsValid())
     {
         GAssetPostImportHandle =
-            FEditorDelegates::OnAssetPostImport.AddStatic(&OnAssetPostImport);
+            Subsystem->OnAssetPostImport.AddStatic(&OnAssetPostImport);
     }
     if (!GAssetReimportHandle.IsValid())
     {
         GAssetReimportHandle =
-            FEditorDelegates::OnAssetReimport.AddStatic(&OnAssetReimport);
+            Subsystem->OnAssetReimport.AddStatic(&OnAssetReimport);
+    }
+}
+}
+
+void FMMDPmxFinalizeProgress::Startup()
+{
+    // Default-phase editor modules can load before the editor subsystems.
+    BindFinalizeImportDelegates();
+    if (!GFinalizeImportSubsystem.IsValid() && !GFinalizeImportInitHandle.IsValid())
+    {
+        GFinalizeImportInitHandle = FCoreDelegates::OnPostEngineInit.AddStatic(&BindFinalizeImportDelegates);
     }
     if (!GAssetLoadedHandle.IsValid())
     {
@@ -585,16 +603,19 @@ void FMMDPmxFinalizeProgress::Startup()
 
 void FMMDPmxFinalizeProgress::Shutdown()
 {
-    if (GAssetPostImportHandle.IsValid())
+    if (GFinalizeImportInitHandle.IsValid())
     {
-        FEditorDelegates::OnAssetPostImport.Remove(GAssetPostImportHandle);
-        GAssetPostImportHandle.Reset();
+        FCoreDelegates::OnPostEngineInit.Remove(GFinalizeImportInitHandle);
+        GFinalizeImportInitHandle.Reset();
     }
-    if (GAssetReimportHandle.IsValid())
+    if (UImportSubsystem* Subsystem = GFinalizeImportSubsystem.Get())
     {
-        FEditorDelegates::OnAssetReimport.Remove(GAssetReimportHandle);
-        GAssetReimportHandle.Reset();
+        Subsystem->OnAssetPostImport.Remove(GAssetPostImportHandle);
+        Subsystem->OnAssetReimport.Remove(GAssetReimportHandle);
     }
+    GFinalizeImportSubsystem.Reset();
+    GAssetPostImportHandle.Reset();
+    GAssetReimportHandle.Reset();
     if (GAssetLoadedHandle.IsValid())
     {
         FCoreUObjectDelegates::OnAssetLoaded.Remove(GAssetLoadedHandle);

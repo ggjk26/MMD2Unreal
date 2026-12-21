@@ -206,7 +206,7 @@ FControlRigDiscoveryMetadata GatherDiscoveryMetadata(UControlRigBlueprint& Bluep
         {
             const FRigControlElement* Control = Hierarchy->Find<FRigControlElement>(ControlKey);
             if (Control &&
-                Control->Settings.AnimationType == ERigControlAnimationType::AnimationControl)
+                Hierarchy->MakeControlSettings(Control).AnimationType == ERigControlAnimationType::AnimationControl)
             {
                 Metadata.bExposesAnimatableControls = true;
                 break;
@@ -237,16 +237,16 @@ void PublishDiscoveryMetadata(UControlRigBlueprint& Blueprint,
     // searchable fields. Keep both the editor asset and its generated runtime
     // class in lockstep so Sequencer can discover the rig without first opening
     // the Control Rig editor and pressing Compile.
-    Blueprint.GetSupportsControls() = Metadata.bSupportsControls;
-    Blueprint.GetExposesAnimatableControls() = Metadata.bExposesAnimatableControls;
-    Blueprint.GetSupportsInversion() = Metadata.bSupportsInversion;
+    Blueprint.SetSupportsControls(Metadata.bSupportsControls);
+    Blueprint.SetExposesAnimatableControls(Metadata.bExposesAnimatableControls);
+    Blueprint.SetSupportsInversion(Metadata.bSupportsInversion);
 
     if (UControlRigBlueprintGeneratedClass* GeneratedClass =
         Cast<UControlRigBlueprintGeneratedClass>(Blueprint.GeneratedClass.Get()))
     {
-        GeneratedClass->GetSupportsControls() = Metadata.bSupportsControls;
-        GeneratedClass->GetExposesAnimatableControls() = Metadata.bExposesAnimatableControls;
-        GeneratedClass->GetSupportsInversion() = Metadata.bSupportsInversion;
+        GeneratedClass->SetSupportsControls(Metadata.bSupportsControls);
+        GeneratedClass->SetExposesAnimatableControls(Metadata.bExposesAnimatableControls);
+        GeneratedClass->SetSupportsInversion(Metadata.bSupportsInversion);
         GeneratedClass->GetSourceHierarchyImport() = Blueprint.GetSourceHierarchyImport();
         GeneratedClass->SetPreviewSkeletalMesh(Blueprint.GetPreviewSkeletalMesh());
     }

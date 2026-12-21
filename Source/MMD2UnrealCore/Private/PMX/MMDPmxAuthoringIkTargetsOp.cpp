@@ -1,4 +1,5 @@
 #include "PMX/MMDPmxAuthoringIkTargetsOp.h"
+#include "PMX/MMDRetargetRuntimeSettings.h"
 
 #include "IKRigLogger.h"
 #include "Retargeter/IKRetargetProcessor.h"
@@ -182,9 +183,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMMDAuthoringIkTargets, Log, All);
 void FMMDPmxAuthoringIkTargetsSettings::CopySettingsAtRuntime(
     const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-    bEnabled = InSettingsToCopyFrom->bEnabled;
-    LODThreshold = InSettingsToCopyFrom->LODThreshold;
-    bDebugDraw = InSettingsToCopyFrom->bDebugDraw;
+    MMD::CopyRetargetRuntimeFlags(*this, *InSettingsToCopyFrom);
     bEnableKneePrebend = static_cast<const FMMDPmxAuthoringIkTargetsSettings*>(
         InSettingsToCopyFrom)->bEnableKneePrebend;
     // Chain/controller bindings require processor reinitialization and are

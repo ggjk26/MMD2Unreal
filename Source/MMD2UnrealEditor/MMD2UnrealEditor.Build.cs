@@ -65,9 +65,7 @@ public class MMD2UnrealEditor : ModuleRules
             "RigVMDeveloper"
         });
 
-        // Native graph nodes are required. MMDKawaiiNodeView resolves property
-        // offsets from the loaded plugin because 1.21 and 1.22 differ.
-        PrivateDependencyModuleNames.Add("KawaiiPhysics");
-        PrivateDependencyModuleNames.Add("KawaiiPhysicsEd");
+        // KawaiiPhysics is loaded by the .uplugin dependency. Native nodes
+        // are accessed by reflection so binary installations work without UHT headers.
     }
 }

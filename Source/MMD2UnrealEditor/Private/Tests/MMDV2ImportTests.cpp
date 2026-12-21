@@ -246,13 +246,10 @@ void ApplyPostProcessIsolationFromCommandLine(UAnimInstance* PostInstance)
                 Node->Expressions = nullptr;
             }
         }
-        else if (Property->Struct == FAnimNode_KawaiiPhysics::StaticStruct())
+        else if (bDisableKawaii && Property->Struct && Property->Struct == MMD::KawaiiRuntimeStruct())
         {
-            FAnimNode_KawaiiPhysics* Node = Property->ContainerPtrToValuePtr<FAnimNode_KawaiiPhysics>(PostInstance);
-            if (bDisableKawaii)
-            {
-                Node->Alpha = 0.0f;
-            }
+            if (const auto* Alpha = FindFProperty<FFloatProperty>(Property->Struct, TEXT("Alpha")))
+                Alpha->SetPropertyValue_InContainer(Property->ContainerPtrToValuePtr<void>(PostInstance), 0.0f);
         }
     }
 }
@@ -1340,7 +1337,7 @@ bool FMMDDefaultRetargetPlaybackTest::RunTest(const FString&)
             EFieldIterationFlags::IncludeSuper); It; ++It)
         {
             FStructProperty* Property = *It;
-            if (Property->Struct != FAnimNode_KawaiiPhysics::StaticStruct()) continue;
+            if (Property->Struct != MMD::KawaiiRuntimeStruct()) continue;
             MMD::FKawaiiNodeView View;
             if (!View.Bind(Property->ContainerPtrToValuePtr<void>(PostInstance)))
             {
@@ -1349,13 +1346,13 @@ bool FMMDDefaultRetargetPlaybackTest::RunTest(const FString&)
             }
             FString Roots = View.RootBone->BoneName.ToString();
             TArray<FName> RootBoneNames{View.RootBone->BoneName};
-            for (const FKawaiiPhysicsRootBoneSetting& Additional : *View.AdditionalRootBones)
+            for (FName Additional : View.AdditionalRootNames())
             {
-                Roots += TEXT(",") + Additional.RootBone.BoneName.ToString();
-                RootBoneNames.Add(Additional.RootBone.BoneName);
+                Roots += TEXT(",") + Additional.ToString();
+                RootBoneNames.Add(Additional);
             }
             TestTrue(TEXT("Generated Kawaii node follows its animated parent in Base Bone Space"),
-                *View.SimulationSpace == EKawaiiPhysicsSimulationSpace::BaseBoneSpace &&
+                View.IsBaseBoneSpace() &&
                 View.SimulationBaseBone->BoneName != NAME_None);
             const int32 SimulationBaseIndex =
                 TargetBones.FindBoneIndex(View.SimulationBaseBone->BoneName);
@@ -1388,21 +1385,22 @@ bool FMMDDefaultRetargetPlaybackTest::RunTest(const FString&)
                 Excludes += Exclude.BoneName.ToString();
             }
             FString MatchingConstraints;
-            for (const FModifyBoneConstraint& Constraint : *View.BoneConstraints)
+            for (int32 PairIndex = 0; PairIndex < View.ConstraintCount(); ++PairIndex)
             {
-                if (Constraint.Bone1.BoneName != SegmentBoneName &&
-                    Constraint.Bone2.BoneName != SegmentBoneName &&
-                    Constraint.Bone1.BoneName != SegmentParentName &&
-                    Constraint.Bone2.BoneName != SegmentParentName) continue;
+                const auto Constraint = View.ConstraintNames(PairIndex);
+                if (Constraint.Key != SegmentBoneName &&
+                    Constraint.Value != SegmentBoneName &&
+                    Constraint.Key != SegmentParentName &&
+                    Constraint.Value != SegmentParentName) continue;
                 if (!MatchingConstraints.IsEmpty()) MatchingConstraints += TEXT(",");
                 MatchingConstraints += FString::Printf(TEXT("%s<->%s"),
-                    *Constraint.Bone1.BoneName.ToString(),
-                    *Constraint.Bone2.BoneName.ToString());
+                    *Constraint.Key.ToString(),
+                    *Constraint.Value.ToString());
             }
             AddInfo(FString::Printf(
                 TEXT("Kawaii node %d roots=[%s] base=[%s] space=%d excludes=[%s] constraints=%d matching=[%s]"),
                 ++KawaiiNodeIndex, *Roots, *View.SimulationBaseBone->BoneName.ToString(),
-                static_cast<int32>(*View.SimulationSpace), *Excludes, View.BoneConstraints->Num(),
+                static_cast<int32>(View.SimulationSpaceValue()), *Excludes, View.ConstraintCount(),
                 *MatchingConstraints));
         }
         for (TFieldIterator<FStructProperty> It(PostInstance->GetClass(),

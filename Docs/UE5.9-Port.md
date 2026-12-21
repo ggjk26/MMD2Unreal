@@ -38,7 +38,7 @@ MyProject/
 - Settings → Secrets and variables → Actions → Variables 中设置 `UE59_RUNNER=ue59`。
 - 设置 `UE59_ROOT` 为该机器 UE5.9 根目录；不设置时默认 `C:\Program Files\Epic Games\UE_5.9`。
 - 构建只在可信的移植分支/main 的 push 或手动运行上启动；公开 PR 只进行静态测试。工作流合并到默认分支后可通过 Actions 手动运行。
-- Runner 需要访问 GitHub 官方 KawaiiPhysics release，以及 UE 安装目录的写权限（仅当需要临时安装依赖时）。如果 KawaiiPhysics 已在 Engine/Plugins 下存在，脚本不会替换它，而是检查 1.22.1、实际 BuildId、模块和编译头文件。若未安装则自动下载经过 SHA-256 校验的官方 5.9 二进制包，临时安装并在结束后删除。不同 BuildId 时失败，不伪造兼容性；请先为当前引擎编译 KawaiiPhysics 后再重试。
+- Runner 需要访问 GitHub 官方 KawaiiPhysics release，以及 UE 安装目录的写权限（仅当需要临时安装依赖时）。如果 KawaiiPhysics 已在 Engine/Plugins 下存在，脚本不会替换它，而是检查 1.22.1、实际 BuildId 和模块 DLL。若未安装则自动下载经过 SHA-256 校验的官方 5.9 二进制包，临时安装并在结束后删除。不同 BuildId 时失败，不伪造兼容性；请先为当前引擎编译 KawaiiPhysics 后再重试。
 
 本地也可以在 PowerShell 直接执行：
 
@@ -49,9 +49,16 @@ python Scripts/build_ue59_plugin.py --engine-root 'C:\Program Files\Epic Games\U
 
 成功后输出 `Dist/UE5.9/package/MMD2Unreal/`。再次运行前移除上一轮的 package 文件夹。编译与加载日志保留于 `Dist/UE5.9/logs/`。Actions 将独立上传插件和日志；如果编译或加载检查失败，不会上传伪装成成功的插件包。
 
+## UE 5.9 编译兼容性
+
+- 重定向运行时设置使用 `MaxLOD`、`MinTier`、`MaxTier`。保留每个操作的骨骼缓存和专用参数。
+- Control Rig 资产和生成类同时调用 setter 写入 Sequencer 发现标记。控件属性通过层级读取，导入通知使用 UImportSubsystem。
+- UE 5.9 的部分 KawaiiPhysics 安装缺少 `KawaiiPhysicsSyncBone.generated.h`。MMD2Unreal 通过反射创建原生节点并写入约束资产，编译不再直接包含第三方头文件。加载时仍须启用相同 BuildId 的 KawaiiPhysics。若约束资产字段不匹配，保留节点内联约束并报告警告。
+- 升级后请从当前分支的插件根目录构建，选择新的输出目录。不要从上次 UAT 生成的 HostProject 副本重新构建。
+
 ## Technical validation
 
-- The Windows builder checks the actual engine version, editor BuildId, required KawaiiPhysics modules and headers; stages sources and assets without old binaries; calls UAT BuildPlugin; checks both new MMD editor DLLs against the real engine module manifest.
+- The Windows builder checks the actual engine version, editor BuildId, required KawaiiPhysics module binaries; stages sources and assets without old binaries; calls UAT BuildPlugin; checks both new MMD editor DLLs against the real engine module manifest.
 - The installed plugin descriptor is stamped with the engine's **actual** patch version after compilation. The package retains UAT build rules/precompiled metadata rather than removing these indiscriminately.
 - A disposable content-only project (no C++ Source, no project Modules) loads the compiled plugin via `UnrealEditor-Cmd.exe -run=MMDPluginSmoke`. The commandlet checks module loading, the KawaiiPhysics reflected node layout, PMX/VMD factory and camera classes, and bundled Manny rig/material assets. It must emit an explicit success marker before publication.
 - These checks do not establish animation quality, PMX/VMD import/export fidelity, graphical editor behavior or cooked-game support. The included .uassets are not silently resaved or modified in the build.

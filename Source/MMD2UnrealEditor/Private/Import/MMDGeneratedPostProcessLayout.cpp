@@ -2,7 +2,7 @@
 #include "Animation/MMDPmxAnimGraphNodes.h"
 #include "AnimationGraphSchema.h"
 #include "AnimGraphNode_ComponentToLocalSpace.h"
-#include "AnimGraphNode_KawaiiPhysics.h"
+#include "Import/MMDKawaiiNodeView.h"
 #include "AnimGraphNode_LinkedInputPose.h"
 #include "AnimGraphNode_LocalToComponentSpace.h"
 #include "Containers/Ticker.h"
@@ -50,20 +50,20 @@ UEdGraph* FindAnimGraph(UAnimBlueprint& Blueprint)
     return nullptr;
 }
 
-UAnimGraphNode_KawaiiPhysics* FindFirstGeneratedKawaiiNode(UEdGraph& Graph)
+UEdGraphNode* FindFirstGeneratedKawaiiNode(UEdGraph& Graph)
 {
-    TArray<UAnimGraphNode_KawaiiPhysics*> Nodes;
+    TArray<UEdGraphNode*> Nodes;
     for (UEdGraphNode* Node : Graph.Nodes)
     {
-        UAnimGraphNode_KawaiiPhysics* Kawaii = Cast<UAnimGraphNode_KawaiiPhysics>(Node);
+        UEdGraphNode* Kawaii = MMD::IsKawaiiGraphNode(Node) ? Node : nullptr;
         if (Kawaii && Kawaii->NodeComment.StartsWith(
             GeneratedKawaiiNodeCommentPrefix, ESearchCase::CaseSensitive))
         {
             Nodes.Add(Kawaii);
         }
     }
-    Nodes.Sort([](const UAnimGraphNode_KawaiiPhysics& A,
-        const UAnimGraphNode_KawaiiPhysics& B)
+    Nodes.Sort([](const UEdGraphNode& A,
+        const UEdGraphNode& B)
     {
         if (A.NodePosX != B.NodePosX)
         {
@@ -131,7 +131,7 @@ void ArrangeGeneratedPreKawaiiChain(UAnimBlueprint& Blueprint)
         return;
     }
 
-    UAnimGraphNode_KawaiiPhysics* FirstKawaii = FindFirstGeneratedKawaiiNode(*Graph);
+    UEdGraphNode* FirstKawaii = FindFirstGeneratedKawaiiNode(*Graph);
     if (!FirstKawaii)
     {
         return;
